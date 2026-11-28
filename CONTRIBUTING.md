@@ -89,9 +89,10 @@ Here is a summary of types used for ccache:
 | **compat**   | A change to support new or changed behavior in compilers, platforms or other external tools.             |
 | **docs**     | A change of documentation only.                                                                          |
 | **enhance**  | An enhancement of the code without adding a user-visible feature, e.g. adding still unused utility code. |
-| **feat**     | An addition or improvement of a user-visible ccache capability.                                          |
+| **feat**     | An addition of a user-visible ccache capability.                                                         |
 | **fix**      | A correction of behavior that does not match intent or documentation.                                    |
-| **perf**     | A performance improvement.                                                                               |
+| **improve**  | An improvement of an existing user-visible ccache capability.                                            |
+| **perf**     | A change that makes an existing capability faster or more resource-efficient.                            |
 | **refactor** | A restructuring of the existing code without changing its external behavior.                             |
 | **style**    | A change of code style.                                                                                  |
 | **test**     | An addition or modification of tests or test framework.                                                  |
