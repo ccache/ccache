@@ -253,14 +253,17 @@ bool
 Serializer::add_file(const FileType file_type, const fs::path& path)
 {
   m_serialized_size += 1 + 1 + 8; // marker + file_type + file_size
+  uint64_t embedded_file_size = 0;
   if (!should_store_raw_file(m_config, file_type)) {
     DirEntry entry(path);
     if (!entry.is_regular_file()) {
       return false;
     }
-    m_serialized_size += entry.size();
+    embedded_file_size = entry.size();
+    m_serialized_size += embedded_file_size;
   }
-  m_file_entries.push_back(FileEntry{file_type, path.string()});
+  m_file_entries.push_back(
+    FileEntry{file_type, path.string(), embedded_file_size});
   return true;
 }
 
@@ -291,10 +294,11 @@ Serializer::serialize(const util::DataReceiver& receiver)
     const bool store_raw =
       is_file_entry && should_store_raw_file(m_config, entry.file_type);
     const uint64_t file_size =
-      is_file_entry
+      store_raw
         ? DirEntry(std::get<std::string>(entry.data), DirEntry::LogOnError::yes)
             .size()
-        : std::get<std::span<const uint8_t>>(entry.data).size();
+      : is_file_entry ? entry.embedded_file_size
+                      : std::get<std::span<const uint8_t>>(entry.data).size();
 
     LOG("Storing {} entry #{} {} ({} bytes){}",
         store_raw ? "raw" : "embedded",
@@ -316,6 +320,9 @@ Serializer::serialize(const util::DataReceiver& receiver)
       const auto& path = std::get<std::string>(entry.data);
       util::Fd fd(open(path.c_str(), O_RDONLY | O_BINARY));
       if (!fd) {
+        if (errno == ENOENT || errno == ENOTDIR) {
+          throw OutputFileChanged(FMT("Output file {} disappeared", path));
+        }
         throw Error(FMT("Failed to open {}: {}", path, strerror(errno)));
       }
       uint64_t bytes_read = 0;
@@ -323,7 +330,7 @@ Serializer::serialize(const util::DataReceiver& receiver)
         util::read_fd(*fd,
                       [&](auto data) {
                         if (data.size() > file_size - bytes_read) {
-                          throw Error(
+                          throw OutputFileChanged(
                             FMT("File size changed while reading {}", path));
                         }
                         writer.write_bytes(data);
@@ -331,7 +338,8 @@ Serializer::serialize(const util::DataReceiver& receiver)
                       }),
         FMT("Failed to read {}: ", path));
       if (bytes_read != file_size) {
-        throw Error(FMT("File size changed while reading {}", path));
+        throw OutputFileChanged(
+          FMT("File size changed while reading {}", path));
       }
     } else {
       writer.write_bytes(std::get<std::span<const uint8_t>>(entry.data));

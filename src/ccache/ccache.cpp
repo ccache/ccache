@@ -1077,7 +1077,9 @@ find_coverage_file(const Context& ctx)
   return {true, found_file, found_file == mangled_form};
 }
 
-[[nodiscard]] static bool
+// Returns whether the result was handed to storage, or a failure for missing
+// or changed compiler output.
+[[nodiscard]] static tl::expected<bool, Failure>
 write_result(Context& ctx,
              const Hash::Digest& result_key,
              const util::Bytes& stdout_data,
@@ -1097,7 +1099,7 @@ write_result(Context& ctx,
       && !serializer.add_file(core::result::FileType::object,
                               ctx.args_info.output_obj)) {
     LOG("Object file {} missing", ctx.args_info.output_obj);
-    return false;
+    return tl::unexpected(Statistic::compiler_produced_no_output);
   }
   if (ctx.args_info.generating_pch
       && !serializer.add_file(core::result::FileType::included_pch_file,
@@ -1108,20 +1110,20 @@ write_result(Context& ctx,
       && !serializer.add_file(core::result::FileType::dependency,
                               ctx.args_info.output_dep)) {
     LOG("Dependency file {} missing", ctx.args_info.output_dep);
-    return false;
+    return tl::unexpected(Statistic::compiler_produced_no_output);
   }
   if (ctx.args_info.generating_coverage) {
     const auto coverage_file = find_coverage_file(ctx);
     if (!coverage_file.found) {
       LOG("Coverage file not found");
-      return false;
+      return tl::unexpected(Statistic::compiler_produced_no_output);
     }
     if (!serializer.add_file(coverage_file.mangled
                                ? core::result::FileType::coverage_mangled
                                : core::result::FileType::coverage_unmangled,
                              coverage_file.path)) {
       LOG("Coverage file {} missing", coverage_file.path);
-      return false;
+      return tl::unexpected(Statistic::compiler_produced_no_output);
     }
   }
 
@@ -1131,13 +1133,13 @@ write_result(Context& ctx,
         && !serializer.add_file(core::result::FileType::stackusage,
                                 ctx.args_info.output_su)) {
       LOG("Stack usage file {} missing", ctx.args_info.output_su);
-      return false;
+      return tl::unexpected(Statistic::compiler_produced_no_output);
     }
     if (ctx.args_info.generating_callgraphinfo
         && !serializer.add_file(core::result::FileType::callgraph_info,
                                 ctx.args_info.output_ci)) {
       LOG("Callgraph info file {} missing", ctx.args_info.output_ci);
-      return false;
+      return tl::unexpected(Statistic::compiler_produced_no_output);
     }
   }
 
@@ -1145,19 +1147,19 @@ write_result(Context& ctx,
       && !serializer.add_file(core::result::FileType::ipa_clones,
                               ctx.args_info.output_ipa)) {
     LOG("IPA clones file {} missing", ctx.args_info.output_ipa);
-    return false;
+    return tl::unexpected(Statistic::compiler_produced_no_output);
   }
   if (!ctx.args_info.output_dia.empty()
       && !serializer.add_file(core::result::FileType::diagnostic,
                               ctx.args_info.output_dia)) {
     LOG("Diagnostics file {} missing", ctx.args_info.output_dia);
-    return false;
+    return tl::unexpected(Statistic::compiler_produced_no_output);
   }
   if (!ctx.args_info.output_sd.empty()
       && !serializer.add_file(core::result::FileType::source_dependencies,
                               ctx.args_info.output_sd)) {
     LOG("Source dependencies file {} missing", ctx.args_info.output_sd);
-    return false;
+    return tl::unexpected(Statistic::compiler_produced_no_output);
   }
   if (ctx.args_info.seen_split_dwarf
       // Only store .dwo file if it was created by the compiler (GCC and Clang
@@ -1166,23 +1168,35 @@ write_result(Context& ctx,
       && !serializer.add_file(core::result::FileType::dwarf_object,
                               ctx.args_info.output_dwo)) {
     LOG("Split dwarf file {} missing", ctx.args_info.output_dwo);
-    return false;
+    return tl::unexpected(Statistic::compiler_produced_no_output);
   }
   if (!ctx.args_info.output_al.empty()
       && !serializer.add_file(core::result::FileType::assembler_listing,
                               ctx.args_info.output_al)) {
     LOG("Assembler listing file {} missing", ctx.args_info.output_al);
-    return false;
+    return tl::unexpected(Statistic::compiler_produced_no_output);
   }
   if (!ctx.args_info.output_sarif.empty()
       && !serializer.add_file(core::result::FileType::sarif,
                               ctx.args_info.output_sarif)) {
     LOG("Sarif file {} missing", ctx.args_info.output_sarif);
-    return false;
+    return tl::unexpected(Statistic::compiler_produced_no_output);
   }
 
   core::CacheEntry::Header header(ctx.config, core::CacheEntryType::result);
-  const auto cache_entry_data = core::CacheEntry::serialize(header, serializer);
+  util::Bytes cache_entry_data;
+  try {
+    cache_entry_data = core::CacheEntry::serialize(header, serializer);
+  } catch (const core::result::Serializer::OutputFileChanged& e) {
+    LOG("Not storing the result: {}", e.what());
+    Failure failure(Statistic::compiler_produced_no_output);
+    failure.set_exit_code(EXIT_SUCCESS);
+    return tl::unexpected(failure);
+  } catch (const core::Error& e) {
+    LOG("Not storing the result: {}", e.what());
+    ctx.storage.local.increment_statistic(Statistic::internal_error);
+    return false;
+  }
 
   if (!ctx.config.remote_only()) {
     const auto& raw_files = serializer.get_raw_files();
@@ -1194,7 +1208,7 @@ write_result(Context& ctx,
         // compilation, so just don't store the result.
         LOG("Not storing the result: {}", e.what());
         ctx.storage.local.increment_statistic(Statistic::local_storage_error);
-        return true;
+        return false;
       } catch (const core::Fatal&) {
         ctx.storage.local.increment_statistic(Statistic::local_storage_error);
         throw;
@@ -1321,8 +1335,9 @@ source_file_is_too_new(const Context& ctx, const fs::path& path)
   return false;
 }
 
-// Run the real compiler and put the result in cache. Returns the result key.
-static tl::expected<Hash::Digest, Failure>
+// Run the real compiler and put the result in cache. Returns the result key
+// if the result was handed to storage.
+static tl::expected<std::optional<Hash::Digest>, Failure>
 to_cache(Context& ctx,
          util::Args& args,
          std::optional<Hash::Digest> result_key,
@@ -1452,12 +1467,12 @@ to_cache(Context& ctx,
     }
   }
 
-  if (!write_result(
-        ctx, *result_key, result->stdout_data, result->stderr_data)) {
-    return tl::unexpected(Statistic::compiler_produced_no_output);
+  const auto write_status =
+    write_result(ctx, *result_key, result->stdout_data, result->stderr_data);
+  if (!write_status && !write_status.error().exit_code()) {
+    return tl::unexpected(write_status.error());
   }
 
-  // Everything OK.
   core::send_to_console(
     ctx, util::to_string_view(result->stderr_data), STDERR_FILENO);
   // Send stdout after stderr, it makes the output clearer with MSVC.
@@ -1467,7 +1482,10 @@ to_cache(Context& ctx,
       ctx, std::move(result->stdout_data))),
     STDOUT_FILENO);
 
-  return *result_key;
+  if (!write_status) {
+    return tl::unexpected(write_status.error());
+  }
+  return *write_status ? result_key : std::nullopt;
 }
 
 // Process a CUDA preprocessed chunk for a specific architecture
@@ -3366,7 +3384,7 @@ do_cache_compilation(Context& ctx)
   TRY_ASSIGN(
     result_key,
     to_cache(ctx, processed_args.compiler_args, result_key, depend_mode_hash));
-  if (ctx.config.direct_mode()) {
+  if (ctx.config.direct_mode() && result_key) {
     ASSERT(manifest_key);
     update_manifest(ctx, *manifest_key, *result_key);
   }

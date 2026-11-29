@@ -354,6 +354,10 @@ CacheEntry::do_serialize(
 
   hdr.serialize(result);
   serialize_payload(result, hdr);
+  if (hdr.compression_type == CompressionType::none
+      && result.size() != hdr.entry_size - k_epilogue_fields_size) {
+    throw Error("Cache entry payload size changed during serialization");
+  }
 
   util::XXH3_128 checksum;
   checksum.update(result);
