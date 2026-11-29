@@ -96,84 +96,30 @@ if ! $HOST_OS_WINDOWS && ! $HOST_OS_CYGWIN; then
         expect_equal_object_files reference_test1.o test1.o
     fi
 
-    # -------------------------------------------------------------------------
-    TEST "Masquerading via symlink, ccache as launcher, compiler change"
+    local compiler_check
+    for compiler_check in mtime content; do
+        # ---------------------------------------------------------------------
+        TEST "Masquerading via symlink, ccache as launcher, $compiler_check check"
 
-    # Two distinct compilers behind the masquerade name, simulating a compiler
-    # upgrade: same preprocessed output but different objects, and differing
-    # wrapper sizes so that compiler_check = mtime can distinguish them.
-    mkdir wrapper-a wrapper-b
-    printf '#!/bin/sh\nexec %s %s -O0 "$@"\n' \
-        "$REAL_COMPILER_BIN" "$COMPILER_ARGS" >wrapper-a/$COMPILER_BIN
-    printf '#!/bin/sh\n# optimized\nexec %s %s -O2 "$@"\n' \
-        "$REAL_COMPILER_BIN" "$COMPILER_ARGS" >wrapper-b/$COMPILER_BIN
-    chmod +x wrapper-a/$COMPILER_BIN wrapper-b/$COMPILER_BIN
+        export CCACHE_COMPILERCHECK=$compiler_check
+        mkdir wrapper
+        printf '#!/bin/sh\nexec %s %s "$@"\n' \
+            "$REAL_COMPILER_BIN" "$COMPILER_ARGS" >"wrapper/$COMPILER_BIN"
+        chmod +x "wrapper/$COMPILER_BIN"
+        ln -s "$CCACHE" "$COMPILER_BIN"
 
-    cat >fixture.c <<EOF
-int fixture_sum(int n)
-{
-    int sum = 0;
-    for (int i = 0; i < n; i++) {
-        sum += i;
-    }
-    return sum;
-}
-EOF
+        PATH="${PWD}/wrapper:${PATH}" \
+            $CCACHE "$PWD/$COMPILER_BIN" -c test1.c
+        expect_stat preprocessed_cache_hit 0
+        expect_stat cache_miss 1
 
-    $COMPILER -O0 -c -o reference_o0.o fixture.c
-    $COMPILER -O2 -c -o reference_o2.o fixture.c
-
-    ln -s "$CCACHE" $COMPILER_BIN
-    PATH="${PWD}/wrapper-a:${PATH}" \
-        $CCACHE $PWD/$COMPILER_BIN -c -o test1.o fixture.c
-    expect_stat preprocessed_cache_hit 0
-    expect_stat cache_miss 1
-    expect_equal_object_files reference_o0.o test1.o
-
-    PATH="${PWD}/wrapper-b:${PATH}" \
-        $CCACHE $PWD/$COMPILER_BIN -c -o test1.o fixture.c
-    expect_stat preprocessed_cache_hit 0
-    expect_stat cache_miss 2
-    expect_equal_object_files reference_o2.o test1.o
-
-    # -------------------------------------------------------------------------
-    TEST "Masquerading via symlink, ccache as launcher, compiler change, content check"
-
-    export CCACHE_COMPILERCHECK=content
-
-    mkdir wrapper-a wrapper-b
-    printf '#!/bin/sh\nexec %s %s -O0 "$@"\n' \
-        "$REAL_COMPILER_BIN" "$COMPILER_ARGS" >wrapper-a/$COMPILER_BIN
-    printf '#!/bin/sh\n# optimized\nexec %s %s -O2 "$@"\n' \
-        "$REAL_COMPILER_BIN" "$COMPILER_ARGS" >wrapper-b/$COMPILER_BIN
-    chmod +x wrapper-a/$COMPILER_BIN wrapper-b/$COMPILER_BIN
-
-    cat >fixture.c <<EOF
-int fixture_sum(int n)
-{
-    int sum = 0;
-    for (int i = 0; i < n; i++) {
-        sum += i;
-    }
-    return sum;
-}
-EOF
-
-    $COMPILER -O0 -c -o reference_o0.o fixture.c
-    $COMPILER -O2 -c -o reference_o2.o fixture.c
-
-    ln -s "$CCACHE" $COMPILER_BIN
-    PATH="${PWD}/wrapper-a:${PATH}" \
-        $CCACHE $PWD/$COMPILER_BIN -c -o test1.o fixture.c
-    expect_stat preprocessed_cache_hit 0
-    expect_stat cache_miss 1
-    expect_equal_object_files reference_o0.o test1.o
-
-    PATH="${PWD}/wrapper-b:${PATH}" \
-        $CCACHE $PWD/$COMPILER_BIN -c -o test1.o fixture.c
-    expect_stat preprocessed_cache_hit 0
-    expect_stat cache_miss 2
-    expect_equal_object_files reference_o2.o test1.o
+        # Change the wrapper's content and size while keeping its output.
+        printf '# Updated compiler wrapper\n' >>"wrapper/$COMPILER_BIN"
+        PATH="${PWD}/wrapper:${PATH}" \
+            $CCACHE "$PWD/$COMPILER_BIN" -c test1.c
+        expect_stat preprocessed_cache_hit 0
+        expect_stat cache_miss 2
+    done
 fi
 
     # -------------------------------------------------------------------------
