@@ -108,10 +108,10 @@ const StatisticsField k_statistics_fields[] = {
   // failed.
   FIELD(compiler_check_failed, "Compiler check failed", FLAG_ERROR),
 
-  // One of the files expected to be produced by the compiler was missing after
-  // compilation.
+  // One of the files expected to be produced by the compiler was missing or
+  // modified after compilation.
   FIELD(compiler_produced_no_output,
-        "Compiler output file missing",
+        "Compiler output file missing or modified",
         FLAG_UNCACHEABLE),
 
   // The compiler's output file (typically an object file) was empty after
