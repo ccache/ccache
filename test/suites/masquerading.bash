@@ -71,22 +71,30 @@ if ! $HOST_OS_WINDOWS && ! $HOST_OS_CYGWIN; then
     expect_equal_object_files reference_test1.o test1.o
 
     # -------------------------------------------------------------------------
-    TEST "Masquerading via hard link, ccache as launcher"
+    # Executable identity is available via dyld on macOS or /proc/self/exe.
+    if [ "$(uname -s)" = Darwin ] || [ -e /proc/self/exe ]; then
+        TEST "Masquerading via hard links, ccache as launcher"
 
-    ln "$CCACHE" $COMPILER_BIN
-    $COMPILER -c -o reference_test1.o test1.c
+        mkdir alias
+        ln "$CCACHE" "$COMPILER_BIN"
+        ln "$CCACHE" "alias/$COMPILER_BIN"
+        $COMPILER -c -o reference_test1.o test1.c
 
-    PATH="${PWD}:${PATH}" $CCACHE $PWD/$COMPILER_BIN $COMPILER_ARGS -c test1.c
-    expect_stat preprocessed_cache_hit 0
-    expect_stat cache_miss 1
-    expect_stat files_in_cache 1
-    expect_equal_object_files reference_test1.o test1.o
+        PATH="${PWD}/alias:${PATH}" \
+            $CCACHE "$PWD/$COMPILER_BIN" $COMPILER_ARGS -c test1.c
+        expect_content_pattern "$CCACHE_LOGFILE" "!*Compiler: */alias/$COMPILER_BIN"*
+        expect_stat preprocessed_cache_hit 0
+        expect_stat cache_miss 1
+        expect_stat files_in_cache 1
+        expect_equal_object_files reference_test1.o test1.o
 
-    PATH="${PWD}:${PATH}" $CCACHE $PWD/$COMPILER_BIN $COMPILER_ARGS -c test1.c
-    expect_stat preprocessed_cache_hit 1
-    expect_stat cache_miss 1
-    expect_stat files_in_cache 1
-    expect_equal_object_files reference_test1.o test1.o
+        PATH="${PWD}/alias:${PATH}" \
+            $CCACHE "$PWD/$COMPILER_BIN" $COMPILER_ARGS -c test1.c
+        expect_stat preprocessed_cache_hit 1
+        expect_stat cache_miss 1
+        expect_stat files_in_cache 1
+        expect_equal_object_files reference_test1.o test1.o
+    fi
 
     # -------------------------------------------------------------------------
     TEST "Masquerading via symlink, ccache as launcher, compiler change"
