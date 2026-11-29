@@ -390,7 +390,9 @@ find_non_ccache_executable(const Context& ctx,
     return {};
   }
 
-  auto check = [](const fs::path& path) { return !is_ccache_executable(path); };
+  auto check = [](const fs::path& path) {
+    return !looks_like_ccache_executable(path);
+  };
   return find_executable_in_path(name, path_list, exclude_path, check).string();
 }
 
