@@ -41,7 +41,7 @@ int ccache_main(int argc, const char* const* argv);
 // Tested by unit tests.
 struct ArgvParts
 {
-  bool masquerading_as_compiler = true;
+  bool invoked_as_masquerade = true;
   std::vector<std::string> config_settings;
   util::Args compiler_and_args;
 };
@@ -50,11 +50,11 @@ ArgvParts split_argv(int argc, const char* const* argv);
 
 void find_compiler(Context& ctx,
                    const FindExecutableFunction& find_executable_function,
-                   bool masquerading_as_compiler);
+                   bool invoked_as_masquerade);
 
 CompilerType guess_compiler(const std::filesystem::path& path);
 
-bool is_ccache_executable(const std::filesystem::path& path);
+bool looks_like_ccache_executable(const std::filesystem::path& path);
 
 bool file_path_matches_dir_prefix_or_file(
   const std::filesystem::path& dir_prefix_or_file,

@@ -295,7 +295,8 @@ follow_symlinks(const fs::path& path)
 static bool
 resolves_to_ccache_executable(const fs::path& path)
 {
-  if (is_ccache_executable(follow_symlinks(path))) {
+  const auto target = fs::canonical(path);
+  if (target && looks_like_ccache_executable(*target)) {
     return true;
   }
   const fs::path own_path = util::get_executable_path();
@@ -2820,7 +2821,7 @@ from_cache(Context& ctx, FromCacheCallMode mode, const Hash::Digest& result_key)
 void
 find_compiler(Context& ctx,
               const FindExecutableFunction& find_executable_function,
-              bool masquerading_as_compiler)
+              bool invoked_as_masquerade)
 {
   // Support user override of the compiler.
   const std::string compiler =
@@ -2828,9 +2829,8 @@ find_compiler(Context& ctx,
       ? ctx.config.compiler()
       // In case ccache is masquerading as the compiler, use only base_name so
       // the real compiler can be determined.
-      : (masquerading_as_compiler
-           ? fs::path(ctx.orig_args[0]).filename().string()
-           : ctx.orig_args[0]);
+      : (invoked_as_masquerade ? fs::path(ctx.orig_args[0]).filename().string()
+                               : ctx.orig_args[0]);
 
   std::string resolved_compiler =
     util::is_full_path(compiler)
@@ -2844,8 +2844,8 @@ find_compiler(Context& ctx,
 #ifndef _WIN32
   // A compiler given as a full path may be a masquerading ccache (e.g.
   // /usr/lib64/ccache/g++): find the real compiler behind the masquerade name.
-  if (ctx.config.compiler().empty() && !masquerading_as_compiler
-      && !is_ccache_executable(resolved_compiler)
+  if (ctx.config.compiler().empty() && !invoked_as_masquerade
+      && !looks_like_ccache_executable(resolved_compiler)
       && resolves_to_ccache_executable(resolved_compiler)) {
     const std::string compiler_name =
       fs::path(resolved_compiler).filename().string();
@@ -2867,7 +2867,7 @@ find_compiler(Context& ctx,
   }
 #endif
 
-  if (is_ccache_executable(resolved_compiler)) {
+  if (looks_like_ccache_executable(resolved_compiler)) {
     throw core::Fatal("Recursive invocation of ccache");
   }
 
@@ -2875,7 +2875,7 @@ find_compiler(Context& ctx,
 }
 
 static void
-initialize(Context& ctx, const char* const* argv, bool masquerading_as_compiler)
+initialize(Context& ctx, const char* const* argv, bool invoked_as_masquerade)
 {
   if (util::logging::enabled()) {
     util::logging::BulkLogger logger;
@@ -2907,7 +2907,7 @@ initialize(Context& ctx, const char* const* argv, bool masquerading_as_compiler)
     }
   }
 
-  find_compiler(ctx, &find_non_ccache_executable, masquerading_as_compiler);
+  find_compiler(ctx, &find_non_ccache_executable, invoked_as_masquerade);
 
   // Guess compiler after logging the config value in order to be able to
   // display "compiler_type = auto" before overwriting the value with the
@@ -2996,8 +2996,8 @@ split_argv(int argc, const char* const* argv)
   ArgvParts argv_parts;
   int i = 0;
   while (i < argc && !std::strchr(argv[i], '=')
-         && is_ccache_executable(argv[i])) {
-    argv_parts.masquerading_as_compiler = false;
+         && looks_like_ccache_executable(argv[i])) {
+    argv_parts.invoked_as_masquerade = false;
     ++i;
   }
   while (i < argc && std::strchr(argv[i], '=')) {
@@ -3049,7 +3049,7 @@ cache_compilation(int argc, const char* const* argv)
     auto signal_handler = std::make_unique<SignalHandler>(ctx);
     DEFER(finalize_at_exit(ctx));
 
-    initialize(ctx, argv, argv_parts.masquerading_as_compiler);
+    initialize(ctx, argv, argv_parts.invoked_as_masquerade);
 
     const auto result = do_cache_compilation(ctx);
     ctx.storage.local.increment_statistics(
@@ -3376,7 +3376,7 @@ do_cache_compilation(Context& ctx)
 }
 
 bool
-is_ccache_executable(const fs::path& path)
+looks_like_ccache_executable(const fs::path& path)
 {
   return util::path_component_starts_with_case_aware(path.filename(), "ccache");
 }
@@ -3401,7 +3401,7 @@ int
 ccache_main(int argc, const char* const* argv)
 {
   try {
-    if (is_ccache_executable(argv[0])) {
+    if (looks_like_ccache_executable(argv[0])) {
       if (argc < 2) {
         PRINT(
           stderr,
