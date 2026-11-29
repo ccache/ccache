@@ -1516,9 +1516,8 @@ get_result_key_from_cpp(Context& ctx, const util::Args& args, Hash& hash)
 {
   util::Bytes cpp_stderr_data;
 
-  // When Clang runs in verbose mode, it outputs command details to stdout,
-  // which can corrupt the output of precompiled CUDA files. Therefore, caching
-  // is disabled in this scenario. (Is there a better approach to handle this?)
+  // In verbose mode, hash the full Clang CUDA preprocessor output because
+  // verbose text can interfere with splitting it into host and device chunks.
   const bool is_clang_cu = (ctx.config.is_compiler_group_clang()
                             && !ctx.config.is_compiler_group_msvc())
                            && (ctx.args_info.actual_language == "cu"
