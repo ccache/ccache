@@ -436,6 +436,8 @@ find_executable_in_path(std::string_view name,
       if (candidate_exists) {
         auto real_candidate = fs::canonical(candidate);
         if (real_candidate && *real_candidate != real_exclude_path
+            && (real_exclude_path.empty()
+                || !fs::equivalent(*real_candidate, real_exclude_path))
             && (!extra_check || extra_check(*real_candidate))) {
           return candidate;
         }
