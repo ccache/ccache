@@ -2473,7 +2473,17 @@ try {
   return state.to_result();
 } catch (const std::system_error& e) {
   LOG("Failed to process compiler arguments: {}", e.what());
-  return tl::unexpected(Statistic::bad_compiler_arguments);
+  if (e.code() == std::errc::illegal_byte_sequence) {
+    return tl::unexpected(Statistic::bad_compiler_arguments);
+  }
+#ifdef _WIN32
+  if (e.code()
+      == std::error_code(ERROR_NO_UNICODE_TRANSLATION,
+                         std::system_category())) {
+    return tl::unexpected(Statistic::bad_compiler_arguments);
+  }
+#endif
+  return tl::unexpected(Statistic::internal_error);
 }
 
 bool
