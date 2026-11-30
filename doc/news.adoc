@@ -1,5 +1,86 @@
 = Ccache news
 
+== Ccache 4.14.4
+
+Release date: 2026-11-30
+
+
+=== Bug fixes and improvements
+
+- Fixed tracking of headers included by indented MSVC include directives,
+  preventing stale direct mode hits if such headers change. +
+  [small]#_[contributed by Andreas Ringlstetter]_#
+
+
+- Fixed false cache hits when a macro definition changes in the source or a
+  header used to create an MSVC precompiled header with `/Yc`. +
+  [small]#_[contributed by Dirk Reinbach]_#
+- Made ccache fall back to MSVC for options that explicitly produce or consume
+  C++20 modules. Ccache also tracks IFC files in the working directory for
+  implicit imports. +
+  [small]#_[contributed by Chris Burr]_#
+
+- Made ccache fall back to the compiler for too hard MSVC option
+  `/dynamicdeopt`. +
+  [small]#_[contributed by Dirk Reinbach]_#
+
+- Fixed a bug where compiling with `-v` could report the include search paths
+  from an earlier compilation. This could cause CMake to detect the wrong
+  implicit include directories. +
+  [small]#_[contributed by Dmitry Sergeevich]_#
+
+- Ccache now preserves hyperlinks in GCC diagnostics. +
+  [small]#_[contributed by GitHub user Peter0x44 and Joel Rosdahl]_#
+
+- Fixed preprocessing with `prefix_command_cpp` and multiple `-arch` options. +
+  [small]#_[contributed by Andreas Ringlstetter]_#
+
+- Fixed compiler identification when ccache is used as a launcher and the
+  compiler path is itself a symlink or hard link to ccache. +
+  [small]#_[contributed by Andreas Winther and Joel Rosdahl]_#
+
+- Fixed fallback to the compiler when `DEPENDENCIES_OUTPUT`,
+  `SUNPRO_DEPENDENCIES` or the MSVC variables `CL` or `_CL_` are set. +
+  [small]#_[contributed by Dirk Reinbach]_#
+
+- Made ccache fall back to the compiler when converting an argument path
+  fails. Invalid character sequences count as bad compiler arguments and
+  other system errors during argument processing count as internal errors. +
+  [small]#_[contributed by GitHub user steve_cooks and Joel Rosdahl]_#
+
+- Fixed cache hits with `-o /dev/null` and `file_clone` or `hard_link` so they
+  leave the null device intact. +
+  [small]#_[contributed by Dirk Reinbach]_#
+
+- Ccache now updates the timestamps of files it clones or copies from the cache.
+  On Windows, it now sets file timestamps with subsecond precision. Both changes
+  help prevent unnecessary rebuilds. +
+  [small]#_[contributed by Dirk Reinbach]_#
+
+- Made ccache preserve successful compilations when serializing a result or
+  storing a raw file fails. This covers cases such as concurrent MSVC
+  compilations writing to the same `/sourceDependencies` output. +
+  [small]#_[contributed by Dirk Reinbach and Joel Rosdahl]_#
+
+- Fixed temporary file cleanup after failed local cache writes. +
+  [small]#_[contributed by Joel Rosdahl]_#
+
+- Made cache writes on Windows more reliable when antivirus or other software
+  briefly holds files open. Ccache replaces open files when Windows allows it
+  and retries renames on access or sharing errors. +
+  [small]#_[contributed by Dirk Reinbach]_#
+
+- Fixed error messages for failed renames and copies on Windows and prevented
+  a crash when Windows has no message for an error code. +
+  [small]#_[contributed by Dirk Reinbach]_#
+
+
+=== Test improvements
+
+- Fixed storage helper tests in working directories with long paths. +
+  [small]#_[contributed by Joel Rosdahl]_#
+
+
 == Ccache 4.14.3
 
 Release date: 2026-11-08
