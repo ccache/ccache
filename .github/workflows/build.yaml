@@ -72,11 +72,11 @@ jobs:
             compiler: gcc
             version: "13"
 
-          - os: macOS-15
+          - os: macos-15
             compiler: xcode
             version: "16.4"
 
-          - os: macOS-26
+          - os: macos-26
             compiler: xcode
             version: "26.2"
 
