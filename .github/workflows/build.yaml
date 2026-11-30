@@ -169,11 +169,7 @@ jobs:
         env:
           CCACHE: ${{ steps.ccache.outputs.executable }}
         run: |
-          {
-            printf '<details>\n<summary>Ccache statistics</summary>\n\n```text\n'
-            "$CCACHE" --show-stats --verbose
-            printf '```\n\n</details>\n'
-          } | tee -a "$GITHUB_STEP_SUMMARY"
+          "$CCACHE" --show-stats --verbose
 
       - &save-compilation-cache
         name: Save compilation cache
