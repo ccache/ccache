@@ -383,7 +383,8 @@ guess_compiler(const fs::path& path)
 }
 
 // This function hashes an include file and stores the path and hash in
-// ctx.included_files. If the include file is a PCH, cpp_hash is also updated.
+// ctx.included_files. If the include file is a PCH, or if a PCH is being
+// generated, cpp_hash is also updated.
 [[nodiscard]] tl::expected<void, Failure>
 remember_include_file(Context& ctx,
                       const fs::path& path,
@@ -460,10 +461,11 @@ remember_include_file(Context& ctx,
   // Let's hash the include file content.
   Hash::Digest file_digest;
 
-  const bool is_pch = is_precompiled_header(path);
+  const bool is_pch =
+    is_precompiled_header(path) && !ctx.args_info.generating_pch;
 
   fs::path path2(path);
-  if (is_pch && !ctx.args_info.generating_pch) {
+  if (is_pch) {
     if (ctx.args_info.included_pch_file.empty()) {
       LOG("Detected use of precompiled header: {}", path);
     }
@@ -488,7 +490,7 @@ remember_include_file(Context& ctx,
     cpp_hash.hash(util::format_base16(file_digest));
   }
 
-  if (ctx.config.direct_mode()) {
+  if (ctx.config.direct_mode() || ctx.args_info.generating_pch) {
     if (!is_pch) { // else: the file has already been hashed.
       auto ret = hash_source_code_file(ctx, path2);
       if (!ret) {
@@ -500,6 +502,10 @@ remember_include_file(Context& ctx,
     if (depend_mode_hash) {
       depend_mode_hash->hash_delimiter("include");
       depend_mode_hash->hash(util::format_base16(file_digest));
+    } else if (ctx.args_info.generating_pch) {
+      // The preprocessed output lacks the #define lines kept in the PCH.
+      cpp_hash.hash_delimiter("include");
+      cpp_hash.hash(util::format_base16(file_digest));
     }
   }
 
@@ -2720,6 +2726,17 @@ calculate_result_and_manifest_key(Context& ctx,
         hash.hash_delimiter("-Xarch_" + arch);
         hash.hash(xarch);
       }
+    }
+  }
+
+  if (ctx.args_info.generating_pch) {
+    // The source file may define macros kept in the PCH. The manifest key
+    // already includes it, but the delimiter changes that key so that older
+    // versions' manifests, which may restore a stale PCH, are not used.
+    hash.hash_delimiter("pch source");
+    if (!direct_mode
+        && !hash_binary_file(ctx, hash, ctx.args_info.input_file)) {
+      return tl::unexpected(Statistic::bad_input_file);
     }
   }
 
