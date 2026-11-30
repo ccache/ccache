@@ -19,6 +19,8 @@ Ccache is a collective work with contributions from many people, including:
 * Andrea Bittau
 * Andreas Huber
 * Andreas Reischuck
+* Andreas Ringlstetter
+* Andreas Winther
 * Andrej Zhilenkov
 * André Klitzing
 * Andrew Boie
@@ -47,6 +49,8 @@ Ccache is a collective work with contributions from many people, including:
 * Dávid Péter Jánosa
 * Deepak Yadav
 * Diego Alonso
+* Dirk Reinbach
+* Dmitry Sergeevich
 * Don Yin
 * Doug Anderson
 * Edward Z. Yang
@@ -83,6 +87,7 @@ Ccache is a collective work with contributions from many people, including:
 * GitHub user Peter0x44
 * GitHub user RedNicStone
 * GitHub user Skytuhua
+* GitHub user steve_cooks
 * GitHub user subotac
 * GitHub user ThisIsFineTM
 * GitHub user trustytrojan
