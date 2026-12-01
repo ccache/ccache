@@ -2314,7 +2314,8 @@ hash_argument(const Context& ctx,
         path = *p;
       }
     }
-    if (path) {
+    // With /Yc, /Fp names the output, so whether it exists says nothing.
+    if (path && !(ctx.args_info.generating_pch && args[i].starts_with("-Fp"))) {
       hash.hash_delimiter("path exists");
       hash.hash(FMT("{} {}", *path, fs::exists(*path) ? "1" : "0"));
     }
