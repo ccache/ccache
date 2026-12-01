@@ -106,3 +106,19 @@ def test_basedir_normalizes_paths(ccache_test):
     stats_2 = ccache_test.stats()
     assert stats_2["miss"] == 1
     assert stats_2["total_hit"] == 1
+
+
+def test_basedir_keeps_output_lines_without_path(ccache_test):
+    ccache_test.env["CCACHE_BASEDIR"] = str(ccache_test.workdir)
+    (ccache_test.workdir / "test.cpp").write_text(
+        "template <typename T> int f(T t) { return t; }\n"
+        "int g() { return f(1.5); }\n"
+    )
+
+    # The source file name line and the "with [ T=double ]" lines of the
+    # warning have no colon, so no path is found in them.
+    expected = ccache_test.run(["cl", "/c", "/W4", "test.cpp"]).stdout
+    for hits in [0, 1]:
+        result = ccache_test.compile(["/c", "/W4", "test.cpp"])
+        assert result.stdout == expected
+        assert ccache_test.stats()["direct_hit"] == hits
