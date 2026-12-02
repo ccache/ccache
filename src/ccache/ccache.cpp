@@ -699,7 +699,7 @@ do_process_preprocessed_data(Context& ctx, Hash& hash, util::Bytes&& data)
       fs::path inc_path;
       try {
         inc_path = inc_path_str;
-      } catch (const std::filesystem::filesystem_error&) {
+      } catch (const std::system_error&) {
         return tl::unexpected(Failure(Statistic::unsupported_source_encoding));
       }
 
