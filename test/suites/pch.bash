@@ -244,6 +244,28 @@ fi
     expect_exists pch.h.gch
 
     # -------------------------------------------------------------------------
+    for define_in in pch.h defines.h; do
+        TEST "Create .gch, #define change in $define_in"
+
+        # The preprocessed output has no #define lines, but the PCH keeps them.
+        for name in VALUE_1 VALUE_2 VALUE_1; do
+            echo '#include "defines.h"' >pch.h
+            echo >defines.h
+            printf '#define %s\n' $name >>$define_in
+            backdate pch.h defines.h
+            CCACHE_SLOPPINESS="$DEFAULT_SLOPPINESS pch_defines" $CCACHE_COMPILE $SYSROOT -c pch.h -o pch.h.gch
+
+            printf '#ifndef %s\n#error stale PCH\n#endif\n' $name >use.c
+            if ! $COMPILER $SYSROOT -include pch.h -c use.c; then
+                test_failed "Stale PCH for $name"
+            fi
+        done
+        expect_stat direct_cache_hit 1
+        expect_stat preprocessed_cache_hit 0
+        expect_stat cache_miss 2
+    done
+
+    # -------------------------------------------------------------------------
     TEST "Use .gch, -include, PCH_EXTSUM=1"
 
     $COMPILER $SYSROOT -c pch.h
@@ -416,6 +438,25 @@ fi
 }
 
 pch_suite_gcc() {
+    # -------------------------------------------------------------------------
+    TEST "Create .gch, #define change in defines.h, preprocessor mode"
+
+    # The preprocessed output has no #define lines, but the PCH keeps them.
+    echo '#include "defines.h"' >pch.h
+    backdate pch.h
+    for name in VALUE_1 VALUE_2 VALUE_1; do
+        printf '#define %s\n' $name >defines.h
+        backdate defines.h
+        CCACHE_NODIRECT=1 CCACHE_SLOPPINESS="$DEFAULT_SLOPPINESS pch_defines" $CCACHE_COMPILE $SYSROOT -c pch.h -o pch.h.gch
+
+        printf '#ifndef %s\n#error stale PCH\n#endif\n' $name >use.c
+        if ! $COMPILER $SYSROOT -include pch.h -c use.c; then
+            test_failed "Stale PCH for $name"
+        fi
+    done
+    expect_stat preprocessed_cache_hit 1
+    expect_stat cache_miss 2
+
     # -------------------------------------------------------------------------
     TEST "Use .gch found through -I in depend mode"
 
