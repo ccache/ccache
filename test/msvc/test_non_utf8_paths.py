@@ -19,6 +19,15 @@ def write_non_ascii_header(ccache_test):
     return ["cl", "/c", f"/I{include_dir}", "test.c"]
 
 
+# cl.exe names a header next to the including file by its absolute path.
+def write_non_ascii_source_dir(ccache_test):
+    source_dir = ccache_test.workdir / "Größe"
+    source_dir.mkdir()
+    (source_dir / "h.h").write_text("#define VALUE 0\n#define VALUE 1\n")
+    (source_dir / "test.c").write_text('#include "h.h"\nint x = VALUE;\n')
+    return ["cl", "/c", r"Größe\test.c"]
+
+
 # cl.exe writes diagnostics and /showIncludes lines in the output code page of
 # its console. Run in a new console with code page 850, so that the tests don't
 # depend on the console they run in.
@@ -57,3 +66,17 @@ def test_msvc_utf8_false_falls_back_to_compiler(ccache_test):
     # ANSI code page.
     ccache_test.env["CCACHE_NOMSVC_UTF8"] = "1"
     assert_falls_back_to_compiler(ccache_test, write_non_ascii_header(ccache_test))
+
+
+# In depend mode, ccache takes the include files from the /showIncludes lines.
+# With base_dir, it makes the paths in them and in diagnostics relative.
+@pytest.mark.parametrize("mode", ["depend", "base_dir", "base_dir_show_includes"])
+def test_non_utf8_path_in_output_falls_back_to_compiler(ccache_test, mode):
+    cl_args = write_non_ascii_source_dir(ccache_test)
+    if mode == "depend":
+        ccache_test.env["CCACHE_DEPEND"] = "1"
+    else:
+        ccache_test.env["CCACHE_BASEDIR"] = str(ccache_test.workdir)
+    if mode == "base_dir_show_includes":
+        cl_args.append("/showIncludes")
+    assert_falls_back_to_compiler(ccache_test, cl_args)
