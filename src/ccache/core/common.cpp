@@ -465,10 +465,19 @@ rewrite_stderr_to_absolute_paths(std::string_view text)
       line = line.substr(csi_seq.length());
     }
     size_t path_end = get_diagnostics_path_length(line);
+    fs::path path;
+    if (path_end != 0) {
+      try {
+        path = line.substr(0, path_end);
+      } catch (const std::system_error&) {
+        // cl.exe writes paths in its console code page, which need not be
+        // UTF-8. Keep such a path as it is.
+        path_end = 0;
+      }
+    }
     if (path_end == 0) {
       result.append(line.data(), line.length());
     } else {
-      fs::path path(line.substr(0, path_end));
       result += util::pstr(fs::canonical(path).value_or(path));
       auto tail = line.substr(path_end);
       result.append(tail.data(), tail.length());

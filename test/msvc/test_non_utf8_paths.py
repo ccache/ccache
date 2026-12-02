@@ -80,3 +80,22 @@ def test_non_utf8_path_in_output_falls_back_to_compiler(ccache_test, mode):
     if mode == "base_dir_show_includes":
         cl_args.append("/showIncludes")
     assert_falls_back_to_compiler(ccache_test, cl_args)
+
+
+def test_absolute_paths_in_stderr_keeps_non_utf8_path(ccache_test):
+    ccache_test.env["CCACHE_ABSSTDERR"] = "1"
+    cl_args = write_non_ascii_header(ccache_test)
+    expected = run_in_cp850_console(ccache_test, cl_args).stdout
+    assert "Größe".encode("cp850") in expected
+    obj = ccache_test.workdir / "test.obj"
+
+    # The paths are rewritten when sending the output, on a miss and on a hit.
+    for hits in [0, 1]:
+        obj.unlink()
+        result = run_in_cp850_console(ccache_test, [ccache_test.ccache_exe, *cl_args])
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert result.stdout == expected
+        assert obj.exists()
+        stats = ccache_test.stats()
+        assert stats["miss"] == 1
+        assert stats["direct_hit"] == hits
