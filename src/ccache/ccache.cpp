@@ -1866,7 +1866,7 @@ hash_common_info(const Context& ctx, const util::Args& args, Hash& hash)
       LOG("Failure running {} -###: {}", compiler_path, output.error());
       return tl::unexpected(Statistic::compiler_check_failed);
     }
-    const std::string_view triple = find_clang_cc1_triple(*output);
+    const std::string_view triple = find_clang_cc1_arg(*output, "-triple");
     if (triple.empty()) {
       LOG("No target triple in {} -### output", compiler_path);
       return tl::unexpected(Statistic::compiler_check_failed);
