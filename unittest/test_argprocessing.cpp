@@ -1593,27 +1593,146 @@ TEST_CASE("-Xarch_device with -Xarch_x86_64 is too hard")
   CHECK(result.error() == Statistic::unsupported_compiler_option);
 }
 
-TEST_CASE("-clang: is too hard")
+TEST_CASE("-clang: with an input file is unsupported")
 {
   TestContext test_context;
   Context ctx;
 
   ctx.config.set_compiler_type(CompilerType::clang_cl);
   REQUIRE(util::write_file("foo.c", ""));
+  REQUIRE(util::write_file("bar.c", ""));
 
   SUBCASE("-clang:")
   {
-    ctx.orig_args = Args::from_string("clang -c foo.c -clang:bar");
+    ctx.orig_args = Args::from_string("clang-cl -c foo.c -clang:bar.c");
   }
 
   SUBCASE("/clang:")
   {
-    ctx.orig_args = Args::from_string("clang -c foo.c /clang:bar");
+    ctx.orig_args = Args::from_string("clang-cl -c foo.c /clang:bar.c");
   }
 
   const auto result = process_args(ctx);
   REQUIRE(!result);
   CHECK(result.error() == Statistic::unsupported_compiler_option);
+}
+
+TEST_CASE("-clang: options are processed after all other options")
+{
+  TestContext test_context;
+  Context ctx;
+  ctx.config.set_compiler_type(CompilerType::clang_cl);
+  REQUIRE(util::write_file("foo.c", ""));
+
+  SUBCASE("Attached value")
+  {
+    // As emitted by CMake 4.4 with Ninja.
+    ctx.orig_args = Args::from_string(
+      "clang-cl -clang:-std=c++23 -clang:-MD -clang:-MTfoo.obj"
+      " -clang:-MFfoo.d /Fofoo.obj -c foo.c");
+    const auto result = process_args(ctx);
+    REQUIRE(result);
+    CHECK(ctx.args_info.generating_dependencies);
+    CHECK(ctx.args_info.output_dep == "foo.d");
+    CHECK(ctx.args_info.dependency_target == "foo.obj");
+    CHECK(result->preprocessor_args.to_string()
+          == "clang-cl -clang:-std=c++23");
+    CHECK(result->extra_args_to_hash.to_string()
+          == "-clang:-MD -clang:-MTfoo.obj -clang:-MFfoo.d");
+    CHECK(result->compiler_args.to_string()
+          == "clang-cl -clang:-std=c++23 -clang:-MD -clang:-MTfoo.obj"
+             " -clang:-MFfoo.d -fcolor-diagnostics -c");
+  }
+
+  SUBCASE("Separate value in the next -clang: option")
+  {
+    ctx.orig_args = Args::from_string(
+      "clang-cl -clang:-MD -clang:-MT -clang:foo.obj -clang:-MF -clang:foo.d"
+      " /Fofoo.obj -c foo.c");
+    const auto result = process_args(ctx);
+    REQUIRE(result);
+    CHECK(ctx.args_info.output_dep == "foo.d");
+    CHECK(ctx.args_info.dependency_target == "foo.obj");
+    CHECK(result->extra_args_to_hash.to_string()
+          == "-clang:-MD -clang:-MT -clang:foo.obj -clang:-MF -clang:foo.d");
+    CHECK(result->compiler_args.to_string()
+          == "clang-cl -clang:-MD -clang:-MT -clang:foo.obj -clang:-MF"
+             " -clang:foo.d -fcolor-diagnostics -c");
+  }
+
+  SUBCASE("Value that isn't a file")
+  {
+    // -working-directory is an option ccache doesn't know, so its value isn't
+    // consumed together with it.
+    ctx.orig_args = Args::from_string(
+      "clang-cl /clang:-working-directory /clang:sub -c foo.c");
+    const auto result = process_args(ctx);
+    REQUIRE(result);
+    CHECK(result->preprocessor_args.to_string()
+          == "clang-cl -clang:-working-directory -clang:sub");
+  }
+
+  SUBCASE("Input charset")
+  {
+    ctx.orig_args =
+      Args::from_string("clang-cl /clang:-finput-charset=UTF-8 -c foo.c");
+    const auto result = process_args(ctx);
+    REQUIRE(result);
+    CHECK(result->preprocessor_args.to_string()
+          == "clang-cl -clang:-finput-charset=UTF-8");
+  }
+
+  SUBCASE("Slash spelling")
+  {
+    ctx.orig_args = Args::from_string(
+      "clang-cl /clang:-MD /clang:-MF /clang:foo.d /Fofoo.obj -c foo.c");
+    const auto result = process_args(ctx);
+    REQUIRE(result);
+    CHECK(ctx.args_info.output_dep == "foo.d");
+    CHECK(result->extra_args_to_hash.to_string()
+          == "-clang:-MD -clang:-MF -clang:foo.d");
+  }
+
+  SUBCASE("Missing argument")
+  {
+    ctx.orig_args = Args::from_string("clang-cl -c foo.c -clang:-MF");
+    const auto result = process_args(ctx);
+    REQUIRE(!result);
+    CHECK(result.error() == Statistic::bad_compiler_arguments);
+  }
+
+  SUBCASE("Command line order")
+  {
+    ctx.orig_args =
+      Args::from_string("clang-cl -clang:-DX=2 -c foo.c -DX=1 /Fofoo.obj");
+    const auto result = process_args(ctx);
+    REQUIRE(result);
+    CHECK(result->preprocessor_args.to_string()
+          == "clang-cl -DX=1 -clang:-DX=2");
+  }
+
+  SUBCASE("Generic clang driver options")
+  {
+    ctx.orig_args = Args::from_string(
+      "clang-cl /clang:-fno-math-errno /clang:-ffp-contract=off -c foo.c");
+    const auto result = process_args(ctx);
+    REQUIRE(result);
+    CHECK(result->preprocessor_args.to_string()
+          == "clang-cl -clang:-fno-math-errno -clang:-ffp-contract=off");
+  }
+
+  SUBCASE("Rewritten options keep the prefix")
+  {
+    ctx.config.set_base_dir(get_root());
+    ctx.orig_args = Args::from_string(
+      FMT("clang-cl -clang:-isystem{0}/foo -clang:-isystem -clang:{0}/bar"
+          " -c foo.c",
+          ctx.actual_cwd));
+    const auto result = process_args(ctx);
+    REQUIRE(result);
+    CHECK(result->preprocessor_args.to_string()
+          == "clang-cl -clang:-isystemfoo -clang:-isystem -clang:bar");
+  }
 }
 
 TEST_CASE("-fprebuilt-module-path= hashes the module files in the directory")
