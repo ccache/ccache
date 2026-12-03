@@ -1168,6 +1168,28 @@ write_result(Context& ctx,
   return true;
 }
 
+static void
+rewrite_msvc_show_includes_line(
+  const Context& ctx,
+  util::Bytes& new_stdout_data,
+  const std::string_view& line,
+  const std::function<fs::path(const std::string_view&)>& path_transformer)
+{
+  // Ninja uses the lines with 'Note: including file: ' to determine the
+  // used headers. Headers within basedir need to be changed into relative
+  // paths because otherwise Ninja will use the abs path to original
+  // header to check if a file needs to be recompiled.
+  std::string orig_line(line.data(), line.length());
+  std::string abs_inc_path =
+    util::replace_first(orig_line, ctx.config.msvc_dep_prefix(), "");
+  std::string_view stripped_abs_inc_path = util::strip_whitespace(abs_inc_path);
+  fs::path rel_inc_path = path_transformer(stripped_abs_inc_path);
+  std::string line_with_rel_inc = util::replace_first(
+    orig_line, stripped_abs_inc_path, util::pstr(rel_inc_path).str());
+  new_stdout_data.insert(
+    new_stdout_data.end(), line_with_rel_inc.data(), line_with_rel_inc.size());
+}
+
 static util::Bytes
 rewrite_stdout_from_compiler(const Context& ctx, util::Bytes&& stdout_data)
 {
@@ -1188,30 +1210,12 @@ rewrite_stdout_from_compiler(const Context& ctx, util::Bytes&& stdout_data)
         // We don't want to cache those.
         core::send_to_console(ctx, line, STDOUT_FILENO);
       } else if (ctx.config.compiler_type() == CompilerType::msvc
-                 && (!ctx.config.base_dirs().empty()
-                     || !ctx.config.path_mapping().empty())
+                 && !ctx.config.base_dirs().empty()
                  && line.starts_with(ctx.config.msvc_dep_prefix())) {
-        // Ninja uses the lines with 'Note: including file: ' to determine the
-        // used headers. Headers within basedir need to be changed into relative
-        // paths because otherwise Ninja will use the abs path to original
-        // header to check if a file needs to be recompiled.
-        std::string orig_line(line.data(), line.length());
-        std::string abs_inc_path =
-          util::replace_first(orig_line, ctx.config.msvc_dep_prefix(), "");
-        std::string_view stripped_abs_inc_path =
-          util::strip_whitespace(abs_inc_path);
-        fs::path rel_inc_path;
-        if (!ctx.config.path_mapping().empty()) {
-          rel_inc_path = util::perform_path_mapping(stripped_abs_inc_path,
-                                                    ctx.config.path_mapping());
-        } else if (!ctx.config.base_dirs().empty()) {
-          rel_inc_path = core::make_relative_path(ctx, stripped_abs_inc_path);
-        }
-        std::string line_with_rel_inc = util::replace_first(
-          orig_line, stripped_abs_inc_path, util::pstr(rel_inc_path).str());
-        new_stdout_data.insert(new_stdout_data.end(),
-                               line_with_rel_inc.data(),
-                               line_with_rel_inc.size());
+        rewrite_msvc_show_includes_line(
+          ctx, new_stdout_data, line, [&](auto& path) {
+            return core::make_relative_path(ctx, path);
+          });
       } else if (ctx.config.is_compiler_group_msvc()
                  && !ctx.config.base_dirs().empty()) {
         // The MSVC /FC option causes paths in diagnostics messages to become
@@ -1234,6 +1238,38 @@ rewrite_stdout_from_compiler(const Context& ctx, util::Bytes&& stdout_data)
   } else {
     return std::move(stdout_data);
   }
+}
+
+// TODO: Cover all cases that rewrite_stdout_from_compiler handles.
+static util::Bytes
+pathmap_stdout_from_compiler(const Context& ctx, util::Bytes&& stdout_data)
+{
+  if (stdout_data.empty() || ctx.config.compiler_type() != CompilerType::msvc
+      || ctx.config.path_mapping().empty()) {
+    return std::move(stdout_data);
+  }
+
+  using util::Tokenizer;
+  using Mode = Tokenizer::Mode;
+  using IncludeDelimiter = Tokenizer::IncludeDelimiter;
+
+  util::Bytes new_stdout_data;
+
+  for (const auto line : Tokenizer(util::to_string_view(stdout_data),
+                                   "\n",
+                                   Mode::include_empty,
+                                   IncludeDelimiter::yes)) {
+    if (!line.starts_with(ctx.config.msvc_dep_prefix())) {
+      continue;
+    }
+
+    rewrite_msvc_show_includes_line(
+      ctx, new_stdout_data, line, [&](auto& path) {
+        return util::perform_path_mapping(path, ctx.config.path_mapping());
+      });
+  }
+
+  return new_stdout_data;
 }
 
 static std::string
@@ -1418,6 +1454,9 @@ to_cache(Context& ctx,
       return tl::unexpected(Statistic::compiler_produced_empty_output);
     }
   }
+
+  result->stdout_data =
+    pathmap_stdout_from_compiler(ctx, std::move(result->stdout_data));
 
   if (!write_result(
         ctx, *result_key, result->stdout_data, result->stderr_data)) {
