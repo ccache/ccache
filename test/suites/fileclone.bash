@@ -60,22 +60,22 @@ SUITE_fileclone() {
 
     # Skip if -gsplit-dwarf not supported.
     touch test.c
-    if ! $COMPILER -c -gsplit-dwarf test.c 2>/dev/null || [ ! -e test.dwo ]; then
+    if ! $COMPILER -c -g -gsplit-dwarf test.c 2>/dev/null || [ ! -e test.dwo ]; then
         return
     fi
 
     generate_code 1 test.c
 
-    $COMPILER -c -gsplit-dwarf -o reference_test.o test.c
+    $COMPILER -c -g -gsplit-dwarf -o reference_test.o test.c
 
-    CCACHE_FILECLONE=1 $CCACHE_COMPILE -c -gsplit-dwarf test.c
+    CCACHE_FILECLONE=1 $CCACHE_COMPILE -c -g -gsplit-dwarf test.c
     expect_stat preprocessed_cache_hit 0
     expect_stat cache_miss 1
     expect_stat files_in_cache 3
     expect_equal_object_files reference_test.o test.o
 
     # Note: CCACHE_DEBUG=1 below is needed for the test case.
-    CCACHE_FILECLONE=1 CCACHE_DEBUG=1 $CCACHE_COMPILE -c -gsplit-dwarf test.c
+    CCACHE_FILECLONE=1 CCACHE_DEBUG=1 $CCACHE_COMPILE -c -g -gsplit-dwarf test.c
     expect_stat preprocessed_cache_hit 1
     expect_stat cache_miss 1
     expect_stat files_in_cache 3
