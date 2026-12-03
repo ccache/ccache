@@ -1987,6 +1987,20 @@ Without `/reference`, MSVC resolves an import to an IFC file in the current
 directory, so ccache hashes all `.ifc` files there.
 
 
+== MSVC compiler PDBs
+
+To cache compilations with MSVC's `/Zi`, use a separate compiler PDB for each
+object. Specify `/Fd` with the same directory and base name as the `.obj`, for
+example `/Foobj\foo.obj /Fdobj\foo.pdb`. Ccache stores and restores the object
+and its PDB together. Because the object references the PDB path, cache hits
+require the same working directory and PDB path.
+
+Ccache falls back to the compiler if the PDB already exists, `/Fd` does not
+name a per-object PDB, or the compilation uses precompiled headers or minimal
+rebuild (`/Gm`). Edit and Continue (`/ZI`) is not supported. Use `/Z7` to
+cache objects with embedded debug information instead.
+
+
 == Sharing a local cache
 
 A group of developers can increase the cache hit rate by sharing a local cache
