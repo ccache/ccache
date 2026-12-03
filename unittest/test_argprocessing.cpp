@@ -1472,6 +1472,22 @@ TEST_CASE("MSVC debug information format options")
     CHECK(result.error() == Statistic::unsupported_compiler_option);
   }
 
+  SUBCASE("/Zi with a per-object /Fd")
+  {
+    ctx.orig_args = Args::from_string("cl.exe /c foo.c /Zi /Fobar.obj /Fdbar");
+    const auto result = process_args(ctx);
+    REQUIRE(result);
+    CHECK(ctx.args_info.output_pdb == "bar.pdb");
+    CHECK(result->hash_actual_cwd);
+  }
+
+  SUBCASE("/Zi with a shared /Fd")
+  {
+    ctx.orig_args = Args::from_string("cl.exe /c foo.c /Zi /Fdshared.pdb");
+    const auto result = process_args(ctx);
+    CHECK(result.error() == Statistic::unsupported_compiler_option);
+  }
+
   SUBCASE("/Z7 + /Zi")
   {
     ctx.orig_args = Args::from_string("cl.exe /Z7 /c foo.c /Zi");
@@ -1481,11 +1497,12 @@ TEST_CASE("MSVC debug information format options")
 
   SUBCASE("/Zi + /Z7")
   {
-    ctx.orig_args = Args::from_string("cl.exe /Zi /c foo.c /Z7");
+    ctx.orig_args = Args::from_string("cl.exe /Zi /Fdfoo.pdb /c foo.c /Z7");
     const auto result = process_args(ctx);
     REQUIRE(result);
     CHECK(result->preprocessor_args.to_string() == "cl.exe /Zi /Z7");
-    CHECK(result->compiler_args.to_string() == "cl.exe /Zi /Z7 /c");
+    CHECK(result->compiler_args.to_string() == "cl.exe /Zi /Fdfoo.pdb /Z7 /c");
+    CHECK(ctx.args_info.output_pdb.empty());
   }
 }
 
