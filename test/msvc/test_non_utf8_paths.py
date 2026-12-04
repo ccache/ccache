@@ -82,6 +82,30 @@ def test_non_utf8_path_in_output_falls_back_to_compiler(ccache_test, mode):
     assert_falls_back_to_compiler(ccache_test, cl_args)
 
 
+# ccache passes the /I path below base_dir to cl.exe as a relative path, so
+# cl.exe names the header by a relative path, which ccache keeps as it is.
+@pytest.mark.parametrize("show_includes", [False, True])
+def test_base_dir_keeps_relative_non_utf8_path(ccache_test, show_includes):
+    ccache_test.env["CCACHE_BASEDIR"] = str(ccache_test.workdir)
+    cl_args = write_non_ascii_header(ccache_test)
+    if show_includes:
+        cl_args.append("/showIncludes")
+    obj = ccache_test.workdir / "test.obj"
+
+    outputs = []
+    for hits in [0, 1]:
+        result = run_in_cp850_console(ccache_test, [ccache_test.ccache_exe, *cl_args])
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert obj.exists()
+        obj.unlink()
+        outputs.append(result.stdout)
+        stats = ccache_test.stats()
+        assert stats["miss"] == 1
+        assert stats["direct_hit"] == hits
+    assert r"Größe\h.h(2): warning".encode("cp850") in outputs[0]
+    assert outputs[1] == outputs[0]
+
+
 def test_absolute_paths_in_stderr_keeps_non_utf8_path(ccache_test):
     ccache_test.env["CCACHE_ABSSTDERR"] = "1"
     cl_args = write_non_ascii_header(ccache_test)

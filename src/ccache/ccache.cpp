@@ -590,6 +590,16 @@ path_from_compiler_output(std::string_view path)
   }
 }
 
+// core::make_relative_path keeps a path that isn't absolute, so such text from
+// the compiler's output needn't be converted, which fails if it isn't valid
+// UTF-8. This check is true for every absolute path.
+static bool
+may_be_absolute_path(std::string_view path)
+{
+  return path.starts_with('/') || path.starts_with('\\')
+         || (path.size() >= 2 && path[1] == ':');
+}
+
 static tl::expected<void, Failure>
 do_process_preprocessed_data(Context& ctx, Hash& hash, util::Bytes&& data)
 {
@@ -1267,6 +1277,11 @@ rewrite_stdout_from_compiler(const Context& ctx, util::Bytes&& stdout_data)
           util::replace_first(orig_line, ctx.config.msvc_dep_prefix(), "");
         std::string_view stripped_abs_inc_path =
           util::strip_whitespace(abs_inc_path);
+        if (!may_be_absolute_path(stripped_abs_inc_path)) {
+          new_stdout_data.insert(
+            new_stdout_data.end(), line.data(), line.size());
+          continue;
+        }
         TRY_ASSIGN(const fs::path inc_path,
                    path_from_compiler_output(stripped_abs_inc_path));
         fs::path rel_inc_path = core::make_relative_path(ctx, inc_path);
@@ -1283,6 +1298,11 @@ rewrite_stdout_from_compiler(const Context& ctx, util::Bytes&& stdout_data)
         size_t path_end = core::get_diagnostics_path_length(line);
         if (path_end != 0) {
           std::string_view abs_path = line.substr(0, path_end);
+          if (!may_be_absolute_path(abs_path)) {
+            new_stdout_data.insert(
+              new_stdout_data.end(), line.data(), line.size());
+            continue;
+          }
           TRY_ASSIGN(const fs::path path, path_from_compiler_output(abs_path));
           fs::path rel_path = core::make_relative_path(ctx, path);
           std::string line_with_rel =
