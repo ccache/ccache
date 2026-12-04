@@ -1190,7 +1190,9 @@ process_option_arg(const Context& ctx,
       args_info.generating_debuginfo = false;
     } else {
       args_info.generating_debuginfo = true;
-      if (arg == "-gsplit-dwarf") {
+      // -gsplit-dwarf=single writes no .dwo file, but the object file links to
+      // itself by name like it links to the .dwo file otherwise.
+      if (arg == "-gsplit-dwarf" || arg.starts_with("-gsplit-dwarf=")) {
         args_info.seen_split_dwarf = true;
       }
     }
