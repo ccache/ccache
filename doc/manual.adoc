@@ -1658,8 +1658,17 @@ A compiler option not supported by ccache was found.
 An environment variable not supported by ccache was set.
 
 | Unsupported source encoding |
-Source file (or an included header) has unsupported encoding. ccache currently
-requires UTF-8-encoded source code for MSVC when `msvc_utf8` is true.
+Source file (or an included header) has unsupported encoding, or text that
+ccache reads as a file path in the compiler's output is not valid UTF-8. ccache
+currently requires UTF-8-encoded source code for MSVC when `msvc_utf8` is true.
+MSVC writes `/showIncludes` lines and diagnostics in its console's code page, or
+in the OEM code page if ccache runs without a console. In depend mode, ccache
+reads the paths in the `/showIncludes` lines. With `base_dir`, it reads the
+absolute paths in `/showIncludes` lines and diagnostics. A non-ASCII path
+there is valid UTF-8 only if that code page is 65001 (UTF-8), for example
+after `chcp 65001`. With `msvc_utf8` false, MSVC writes the paths in its
+preprocessor output in the ANSI code page, which `chcp` doesn't change. Depend
+mode doesn't use the preprocessor output.
 
 | Unsupported source language |
 A source language e.g. specified with `-x` was unsupported by ccache.

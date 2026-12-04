@@ -577,6 +577,29 @@ contains_incbin_directive(std::string_view data)
   return false;
 }
 
+// The compiler's output need not be UTF-8: cl.exe writes paths in its console's
+// code page, and in the ANSI code page in /E output without /utf-8.
+static tl::expected<fs::path, Failure>
+path_from_compiler_output(std::string_view path)
+{
+  try {
+    return fs::path(path);
+  } catch (const std::system_error&) {
+    LOG("Non-UTF-8 path in compiler output: {}", path);
+    return tl::unexpected(Statistic::unsupported_source_encoding);
+  }
+}
+
+// core::make_relative_path keeps a path that isn't absolute, so such text from
+// the compiler's output needn't be converted, which fails if it isn't valid
+// UTF-8. This check is true for every absolute path.
+static bool
+may_be_absolute_path(std::string_view path)
+{
+  return path.starts_with('/') || path.starts_with('\\')
+         || (path.size() >= 2 && path[1] == ':');
+}
+
 static tl::expected<void, Failure>
 do_process_preprocessed_data(Context& ctx, Hash& hash, util::Bytes&& data)
 {
@@ -696,12 +719,7 @@ do_process_preprocessed_data(Context& ctx, Hash& hash, util::Bytes&& data)
         inc_path_str.pop_back();
       }
 
-      fs::path inc_path;
-      try {
-        inc_path = inc_path_str;
-      } catch (const std::filesystem::filesystem_error&) {
-        return tl::unexpected(Failure(Statistic::unsupported_source_encoding));
-      }
+      TRY_ASSIGN(fs::path inc_path, path_from_compiler_output(inc_path_str));
 
       if (!ctx.config.base_dirs().empty()) {
         auto it = relative_inc_path_cache.find(inc_path_str);
@@ -890,7 +908,8 @@ result_key_from_includes(Context& ctx, Hash& hash, std::string_view stdout_data)
   for (std::string_view include :
        compiler::get_includes_from_msvc_show_includes(
          stdout_data, ctx.config.msvc_dep_prefix())) {
-    const fs::path path = core::make_relative_path(ctx, include);
+    TRY_ASSIGN(const fs::path include_path, path_from_compiler_output(include));
+    const fs::path path = core::make_relative_path(ctx, include_path);
     TRY(remember_include_file(ctx, path, hash, false, &hash));
   }
 
@@ -1227,7 +1246,7 @@ write_result(Context& ctx,
   return true;
 }
 
-static util::Bytes
+static tl::expected<util::Bytes, Failure>
 rewrite_stdout_from_compiler(const Context& ctx, util::Bytes&& stdout_data)
 {
   using util::Tokenizer;
@@ -1258,8 +1277,14 @@ rewrite_stdout_from_compiler(const Context& ctx, util::Bytes&& stdout_data)
           util::replace_first(orig_line, ctx.config.msvc_dep_prefix(), "");
         std::string_view stripped_abs_inc_path =
           util::strip_whitespace(abs_inc_path);
-        fs::path rel_inc_path =
-          core::make_relative_path(ctx, stripped_abs_inc_path);
+        if (!may_be_absolute_path(stripped_abs_inc_path)) {
+          new_stdout_data.insert(
+            new_stdout_data.end(), line.data(), line.size());
+          continue;
+        }
+        TRY_ASSIGN(const fs::path inc_path,
+                   path_from_compiler_output(stripped_abs_inc_path));
+        fs::path rel_inc_path = core::make_relative_path(ctx, inc_path);
         std::string line_with_rel_inc = util::replace_first(
           orig_line, stripped_abs_inc_path, util::pstr(rel_inc_path).str());
         new_stdout_data.insert(new_stdout_data.end(),
@@ -1273,7 +1298,13 @@ rewrite_stdout_from_compiler(const Context& ctx, util::Bytes&& stdout_data)
         size_t path_end = core::get_diagnostics_path_length(line);
         if (path_end != 0) {
           std::string_view abs_path = line.substr(0, path_end);
-          fs::path rel_path = core::make_relative_path(ctx, abs_path);
+          if (!may_be_absolute_path(abs_path)) {
+            new_stdout_data.insert(
+              new_stdout_data.end(), line.data(), line.size());
+            continue;
+          }
+          TRY_ASSIGN(const fs::path path, path_from_compiler_output(abs_path));
+          fs::path rel_path = core::make_relative_path(ctx, path);
           std::string line_with_rel =
             util::replace_all(line, abs_path, util::pstr(rel_path).str());
           new_stdout_data.insert(
@@ -1402,8 +1433,8 @@ to_cache(Context& ctx,
                                ctx.cpp_stderr_data.end());
   }
 
-  result->stdout_data =
-    rewrite_stdout_from_compiler(ctx, std::move(result->stdout_data));
+  TRY_ASSIGN(result->stdout_data,
+             rewrite_stdout_from_compiler(ctx, std::move(result->stdout_data)));
 
   if (result->exit_status != 0) {
     LOG("Compiler gave exit status {}", result->exit_status);
