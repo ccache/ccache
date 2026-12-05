@@ -100,6 +100,19 @@ SUITE_split_dwarf() {
     # differs), so we can't verify filename hashing.
 
     # -------------------------------------------------------------------------
+    TEST "Output directory is hashed if using -gsplit-dwarf"
+
+    # The object file links to the .dwo file by the path given with -o.
+    mkdir sub1 sub2
+    $CCACHE_COMPILE -g -gsplit-dwarf -c test.c -o sub1/test.o
+    expect_stat direct_cache_hit 0
+    expect_stat cache_miss 1
+
+    $CCACHE_COMPILE -g -gsplit-dwarf -c test.c -o sub2/test.o
+    expect_stat direct_cache_hit 0
+    expect_stat cache_miss 2
+
+    # -------------------------------------------------------------------------
 if $RUN_WIN_XFAIL; then
     TEST "-fdebug-prefix-map and -gsplit-dwarf"
 
