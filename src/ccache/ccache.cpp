@@ -490,7 +490,12 @@ remember_include_file(Context& ctx,
     cpp_hash.hash(util::format_base16(file_digest));
   }
 
-  if (ctx.config.direct_mode() || ctx.args_info.generating_pch) {
+  // MSVC's /Yc, or GCC and Clang compiling a header or to a .gch, .pch or
+  // .pth file.
+  const bool creating_pch =
+    ctx.args_info.generating_pch || ctx.args_info.output_is_precompiled_header;
+
+  if (ctx.config.direct_mode() || creating_pch) {
     if (!is_pch) { // else: the file has already been hashed.
       auto ret = hash_source_code_file(ctx, path2);
       if (!ret) {
@@ -502,7 +507,7 @@ remember_include_file(Context& ctx,
     if (depend_mode_hash) {
       depend_mode_hash->hash_delimiter("include");
       depend_mode_hash->hash(util::format_base16(file_digest));
-    } else if (ctx.args_info.generating_pch) {
+    } else if (creating_pch) {
       // The preprocessed output lacks the #define lines kept in the PCH.
       cpp_hash.hash_delimiter("include");
       cpp_hash.hash(util::format_base16(file_digest));
@@ -2729,7 +2734,8 @@ calculate_result_and_manifest_key(Context& ctx,
     }
   }
 
-  if (ctx.args_info.generating_pch) {
+  if (ctx.args_info.generating_pch
+      || ctx.args_info.output_is_precompiled_header) {
     // The source file may define macros kept in the PCH. The manifest key
     // already includes it, but the delimiter changes that key so that older
     // versions' manifests, which may restore a stale PCH, are not used.

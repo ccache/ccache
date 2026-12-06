@@ -244,6 +244,28 @@ fi
     expect_exists pch.h.gch
 
     # -------------------------------------------------------------------------
+    for define_in in pch.h defines.h; do
+        TEST "Create .gch, #define change in $define_in"
+
+        # The preprocessed output has no #define lines, but the PCH keeps them.
+        for name in VALUE_1 VALUE_2 VALUE_1; do
+            echo '#include "defines.h"' >pch.h
+            echo >defines.h
+            printf '#define %s\n' $name >>$define_in
+            backdate pch.h defines.h
+            CCACHE_SLOPPINESS="$DEFAULT_SLOPPINESS pch_defines" $CCACHE_COMPILE $SYSROOT -c pch.h -o pch.h.gch
+
+            printf '#ifndef %s\n#error stale PCH\n#endif\n' $name >use.c
+            if ! $COMPILER $SYSROOT -include pch.h -c use.c; then
+                test_failed "Stale PCH for $name"
+            fi
+        done
+        expect_stat direct_cache_hit 1
+        expect_stat preprocessed_cache_hit 0
+        expect_stat cache_miss 2
+    done
+
+    # -------------------------------------------------------------------------
     TEST "Use .gch, -include, PCH_EXTSUM=1"
 
     $COMPILER $SYSROOT -c pch.h
@@ -416,6 +438,141 @@ fi
 }
 
 pch_suite_gcc() {
+    # -------------------------------------------------------------------------
+    TEST "Create .gch, #define change in defines.h, preprocessor mode"
+
+    # The preprocessed output has no #define lines, but the PCH keeps them.
+    echo '#include "defines.h"' >pch.h
+    backdate pch.h
+    for name in VALUE_1 VALUE_2 VALUE_1; do
+        printf '#define %s\n' $name >defines.h
+        backdate defines.h
+        CCACHE_NODIRECT=1 CCACHE_SLOPPINESS="$DEFAULT_SLOPPINESS pch_defines" $CCACHE_COMPILE $SYSROOT -c pch.h -o pch.h.gch
+
+        printf '#ifndef %s\n#error stale PCH\n#endif\n' $name >use.c
+        if ! $COMPILER $SYSROOT -include pch.h -c use.c; then
+            test_failed "Stale PCH for $name"
+        fi
+    done
+    expect_stat preprocessed_cache_hit 1
+    expect_stat cache_miss 2
+
+    # -------------------------------------------------------------------------
+    TEST "Create .gch, -include of its header, old .gch present"
+
+    # CMake recreates a PCH like this after a header change. GCC doesn't read
+    # the old .gch, so it isn't an input of the compilation.
+    echo '/* generated */' >pch_wrapper.c
+    backdate pch_wrapper.c
+    CCACHE_SLOPPINESS="$DEFAULT_SLOPPINESS pch_defines time_macros" $CCACHE_COMPILE $SYSROOT -x c-header -include pch.h -c pch_wrapper.c -o pch.h.gch
+    expect_stat cache_miss 1
+
+    echo '#include <string.h> /*change pch*/' >>pch.h
+    backdate pch.h
+    for i in 1 2; do
+        CCACHE_SLOPPINESS="$DEFAULT_SLOPPINESS pch_defines time_macros" $CCACHE_COMPILE $SYSROOT -x c-header -include pch.h -c pch_wrapper.c -o pch.h.gch
+    done
+    expect_stat direct_cache_hit 1
+    expect_stat cache_miss 2
+    expect_stat modified_input_file 0
+
+    # -------------------------------------------------------------------------
+    TEST "Create .gch, -include of another header, old .gch present"
+
+    # GCC reads pch.h, not pch.h.gch, when it creates a precompiled header.
+    $COMPILER $SYSROOT -c pch.h
+    backdate pch.h.gch
+    echo '/* other */' >other.h
+    backdate other.h
+    CCACHE_SLOPPINESS="$DEFAULT_SLOPPINESS pch_defines time_macros" $CCACHE_COMPILE $SYSROOT -include pch.h -c other.h -o other.h.gch
+    expect_stat cache_miss 1
+
+    echo '#include <string.h> /*change pch*/' >>pch.h
+    backdate pch.h
+    CCACHE_SLOPPINESS="$DEFAULT_SLOPPINESS pch_defines time_macros" $CCACHE_COMPILE $SYSROOT -include pch.h -c other.h -o other.h.gch
+    expect_stat direct_cache_hit 0
+    expect_stat cache_miss 2
+
+    # Without time_macros, which only using a PCH needs.
+    CCACHE_SLOPPINESS="$DEFAULT_SLOPPINESS pch_defines" $CCACHE_COMPILE $SYSROOT -include pch.h -c other.h -o other.h.gch
+    expect_stat direct_cache_hit 1
+    expect_stat cache_miss 2
+
+    # Also with the user's -fpch-preprocess, which isn't hashed since it is
+    # removed from the preprocessor arguments.
+    CCACHE_SLOPPINESS="$DEFAULT_SLOPPINESS pch_defines" $CCACHE_COMPILE $SYSROOT -fpch-preprocess -include pch.h -c other.h -o other.h.gch
+    expect_stat direct_cache_hit 2
+    expect_stat cache_miss 2
+
+    # -------------------------------------------------------------------------
+    TEST "Create .gch, -include of its header, -fpch-preprocess, old .gch present"
+
+    # CMake creates a PCH like this, here with -fpch-preprocess in the user's
+    # flags. GCC doesn't read the old .gch, but its preprocessor would replace
+    # the header with a pragma naming it. include_file_mtime lets ccache store
+    # the result even if it hashed that .gch, which GCC overwrites. Step new1
+    # is a new build folder.
+    echo '/* generated */' >pch_wrapper.c
+    backdate pch_wrapper.c
+    for step in 1 2 new1 3; do
+        if [ $step = new1 ]; then
+            rm defines.h.gch
+        fi
+        name=VALUE_${step#new}
+        printf '#define %s\n' $name >defines.h
+        backdate defines.h
+        CCACHE_SLOPPINESS="$DEFAULT_SLOPPINESS pch_defines time_macros include_file_mtime" $CCACHE_COMPILE $SYSROOT -fpch-preprocess -x c-header -include defines.h -c pch_wrapper.c -o defines.h.gch
+
+        printf '#ifndef %s\n#error stale PCH\n#endif\n' $name >use.c
+        if ! $COMPILER $SYSROOT -include defines.h -c use.c; then
+            test_failed "Stale PCH for $name"
+        fi
+    done
+    expect_stat direct_cache_hit 1
+    expect_stat preprocessed_cache_hit 0
+    expect_stat cache_miss 3
+
+    # -------------------------------------------------------------------------
+    TEST "Syntax check of a header, -include, .gch present"
+
+    # GCC does read pch.h.gch here, since it doesn't create a PCH.
+    $COMPILER $SYSROOT -c pch.h
+    backdate pch.h.gch
+    echo '/* other */' >other.h
+    backdate other.h
+    CCACHE_SLOPPINESS="$DEFAULT_SLOPPINESS pch_defines time_macros" $CCACHE_COMPILE $SYSROOT -fsyntax-only -include pch.h other.h
+    expect_stat cache_miss 1
+
+    echo '#include <string.h> /*change pch*/' >>pch.h
+    backdate pch.h
+    CCACHE_SLOPPINESS="$DEFAULT_SLOPPINESS pch_defines time_macros" $CCACHE_COMPILE $SYSROOT -fsyntax-only -include pch.h other.h
+    expect_stat direct_cache_hit 1
+
+    $COMPILER $SYSROOT -c pch.h
+    backdate pch.h.gch
+
+if $RUN_WIN_XFAIL; then
+    CCACHE_SLOPPINESS="$DEFAULT_SLOPPINESS pch_defines time_macros" $CCACHE_COMPILE $SYSROOT -fsyntax-only -include pch.h other.h
+    expect_stat direct_cache_hit 1
+    expect_stat cache_miss 2
+fi
+
+    # -------------------------------------------------------------------------
+    TEST "Compile a source file to a .gch name, -include, .gch present"
+
+    # GCC does read pch.h.gch here, since pch2.c isn't a header. A new .sum
+    # stands for a new pch.h.gch.
+    $COMPILER $SYSROOT -c pch.h
+    backdate pch.h.gch
+    echo "original checksum" >pch.h.gch.sum
+    CCACHE_PCH_EXTSUM=1 CCACHE_SLOPPINESS="$DEFAULT_SLOPPINESS pch_defines time_macros" $CCACHE_COMPILE $SYSROOT -include pch.h -c pch2.c -o pch2.gch
+    expect_stat cache_miss 1
+
+    echo "other checksum" >pch.h.gch.sum
+    CCACHE_PCH_EXTSUM=1 CCACHE_SLOPPINESS="$DEFAULT_SLOPPINESS pch_defines time_macros" $CCACHE_COMPILE $SYSROOT -include pch.h -c pch2.c -o pch2.gch
+    expect_stat direct_cache_hit 0
+    expect_stat cache_miss 2
+
     # -------------------------------------------------------------------------
     TEST "Use .gch found through -I in depend mode"
 

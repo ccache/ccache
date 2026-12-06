@@ -2158,17 +2158,6 @@ try {
     return tl::unexpected(*argument_error);
   }
 
-  if (state.found_pch || state.found_fpch_preprocess) {
-    args_info.using_precompiled_header = true;
-    if (!(config.sloppiness().contains(core::Sloppy::time_macros))) {
-      LOG(
-        "You have to specify \"time_macros\" sloppiness when using"
-        " precompiled headers to get direct hits");
-      LOG("Disabling direct mode");
-      return tl::unexpected(Statistic::could_not_use_precompiled_header);
-    }
-  }
-
   if (args_info.profile_path.empty()) {
     args_info.profile_path = ctx.apparent_cwd;
   }
@@ -2192,6 +2181,33 @@ try {
   args_info.output_is_precompiled_header =
     args_info.actual_language.find("-header") != std::string::npos
     || is_precompiled_header(args_info.output_obj);
+
+  // GCC doesn't read <header>.gch for -include <header> when it creates a
+  // precompiled header, for instance the old output when CMake recreates it.
+  // With -fpch-preprocess, the preprocessor would replace the header with a
+  // pragma naming that .gch, so the header would not be hashed.
+  if (args_info.actual_language.find("-header") != std::string::npos
+      && !state.found_syntax_only && config.is_compiler_group_gcc()) {
+    if (state.found_pch) {
+      LOG("Ignoring {} since GCC doesn't read it when creating a PCH",
+          args_info.included_pch_file);
+      args_info.included_pch_file.clear();
+      state.found_pch = false;
+    }
+    state.get_preprocessor_args().erase_with_prefix("-fpch-preprocess");
+    state.found_fpch_preprocess = false;
+  }
+
+  if (state.found_pch || state.found_fpch_preprocess) {
+    args_info.using_precompiled_header = true;
+    if (!(config.sloppiness().contains(core::Sloppy::time_macros))) {
+      LOG(
+        "You have to specify \"time_macros\" sloppiness when using"
+        " precompiled headers to get direct hits");
+      LOG("Disabling direct mode");
+      return tl::unexpected(Statistic::could_not_use_precompiled_header);
+    }
+  }
 
   if (args_info.output_is_precompiled_header && output_obj_by_source) {
     args_info.orig_output_obj = util::add_extension(
