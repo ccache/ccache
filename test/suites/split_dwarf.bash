@@ -177,4 +177,38 @@ fi
     expect_stat preprocessed_cache_hit 0
     expect_stat cache_miss 1
     expect_exists test.x.dwo
+
+    # -------------------------------------------------------------------------
+    if $COMPILER -g -gsplit-dwarf=split -c test.c 2>/dev/null; then
+        TEST "-gsplit-dwarf=split"
+
+        $CCACHE_COMPILE -g -gsplit-dwarf=split -c test.c
+        expect_stat direct_cache_hit 0
+        expect_stat preprocessed_cache_hit 0
+        expect_stat cache_miss 1
+        expect_exists test.dwo
+
+        rm test.dwo
+
+        $CCACHE_COMPILE -g -gsplit-dwarf=split -c test.c
+        expect_stat direct_cache_hit 1
+        expect_stat preprocessed_cache_hit 0
+        expect_stat cache_miss 1
+        expect_exists test.dwo
+    fi
+
+    # -------------------------------------------------------------------------
+    if $COMPILER -g -gsplit-dwarf=single -c test.c 2>/dev/null; then
+        TEST "-gsplit-dwarf=single"
+
+        # No .dwo file, but the object file links to itself by name, so the
+        # output filename must be hashed.
+        $CCACHE_COMPILE -g -gsplit-dwarf=single -c test.c -o test.o
+        expect_stat direct_cache_hit 0
+        expect_stat cache_miss 1
+
+        $CCACHE_COMPILE -g -gsplit-dwarf=single -c test.c -o test2.o
+        expect_stat direct_cache_hit 0
+        expect_stat cache_miss 2
+    fi
 }
