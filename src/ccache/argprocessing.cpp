@@ -23,10 +23,12 @@
 #include <ccache/context.hpp>
 #include <ccache/core/common.hpp>
 #include <ccache/depfile.hpp>
+#include <ccache/hashutil.hpp>
 #include <ccache/language.hpp>
 #include <ccache/util/args.hpp>
 #include <ccache/util/assertions.hpp>
 #include <ccache/util/direntry.hpp>
+#include <ccache/util/exec.hpp>
 #include <ccache/util/filesystem.hpp>
 #include <ccache/util/format.hpp>
 #include <ccache/util/logging.hpp>
@@ -1938,9 +1940,26 @@ get_default_object_file_extension(const Config& config)
 }
 
 const char*
-get_default_pch_file_extension(const Config& config)
+get_default_pch_file_extension(const Context& ctx)
 {
-  return config.is_compiler_group_msvc() ? ".pch" : ".gch";
+  if (ctx.config.is_compiler_group_msvc()) {
+    return ".pch";
+  }
+  if (ctx.config.is_compiler_group_clang()
+      && ctx.config.sloppiness().contains(core::Sloppy::pch_defines)) {
+    // Clang 18 changed the default from .gch to .pch, so ask the driver, but
+    // only with pch_defines since ccache otherwise runs the compiler unchanged.
+    util::Args probe_args = ctx.orig_args;
+    probe_args.erase_with_prefix("--ccache-");
+    probe_args.insert(1, {"-###"}); // insert before any "--" terminator
+    const auto output = util::exec_to_string(probe_args);
+    if (!output) {
+      LOG("Failure running {} -###: {}", ctx.orig_args[0], output.error());
+    } else if (find_clang_cc1_arg(*output, "-o").ends_with(".pch")) {
+      return ".pch";
+    }
+  }
+  return ".gch";
 }
 
 } // namespace
@@ -2141,7 +2160,7 @@ try {
     if (included_pch_file_by_source && !args_info.input_file.empty()) {
       args_info.included_pch_file =
         util::with_extension(fs::path(args_info.input_file).filename(),
-                             get_default_pch_file_extension(ctx.config));
+                             get_default_pch_file_extension(ctx));
       LOG(
         "Setting PCH filepath from the base source file (during generating): "
         "{}",
@@ -2195,7 +2214,7 @@ try {
 
   if (args_info.output_is_precompiled_header && output_obj_by_source) {
     args_info.orig_output_obj = util::add_extension(
-      args_info.orig_input_file, get_default_pch_file_extension(config));
+      args_info.orig_input_file, get_default_pch_file_extension(ctx));
     args_info.output_obj =
       core::make_relative_path(ctx, args_info.orig_output_obj);
   }
