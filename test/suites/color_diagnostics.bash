@@ -56,6 +56,11 @@ color_diagnostics_compiler_emits_urls() {
         | grep -Fq $'\033]8;'
 }
 
+# -fdiagnostics-plain-output was added in GCC 11.
+color_diagnostics_compiler_supports_plain_output() {
+    $COMPILER -fdiagnostics-plain-output -E - </dev/null >/dev/null 2>&1
+}
+
 color_diagnostics_generate_code() {
     cat <<'EOF' >"$1"
 int stderr(void) { /* Warn about no return statement. */ }
@@ -166,12 +171,14 @@ SUITE_color_diagnostics() {
         expect_stat preprocessor_error 1
 
         # ---------------------------------------------------------------------
-        TEST "-fdiagnostics-plain-output on a TTY"
+        if color_diagnostics_compiler_supports_plain_output; then
+            TEST "-fdiagnostics-plain-output on a TTY"
 
-        color_diagnostics_generate_code test1.c
-        color_diagnostics_run_on_pty test1.output "$CCACHE_COMPILE -fdiagnostics-plain-output -Wreturn-type -c -o test1.o test1.c"
-        expect_contains test1.output 'Wreturn-type'
-        expect_not_contains test1.output $'\033'
+            color_diagnostics_generate_code test1.c
+            color_diagnostics_run_on_pty test1.output "$CCACHE_COMPILE -fdiagnostics-plain-output -Wreturn-type -c -o test1.o test1.c"
+            expect_contains test1.output 'Wreturn-type'
+            expect_not_contains test1.output $'\033'
+        fi
 
         # ---------------------------------------------------------------------
         TEST "Retry without -fdiagnostics-urls for GCC older than 10"
