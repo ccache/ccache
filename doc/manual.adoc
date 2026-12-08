@@ -2076,9 +2076,10 @@ the other wrapper when doing preprocessing (normally by adding `-E`).
 
 Ccache can store a BullseyeCoverage fragment with the corresponding object
 file. Use `CCACHE_PREFIX=covc` and have your compiler launcher set both
-`COVFILE` and `CCACHE_BULLSEYE_FRAGMENT` to the same fresh file for each
-compilation. Do not point these variables at a shared coverage database.
-Merge the fragments outside ccache after the build.
+`COVFILE` and `CCACHE_BULLSEYE_FRAGMENT` to the object path with `.cov`
+appended, for example `obj/foo.o.cov` for `obj/foo.o`. Start each compilation
+without a stale fragment and merge the fragments outside ccache after the
+build. Ccache bypasses the cache if either variable names a different path.
 
 The launcher must account for the instrumentation inputs in the cache key.
 Use <<config_extra_files_to_hash,`CCACHE_EXTRAFILES`>> for the Bullseye tool and

@@ -39,8 +39,6 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 
-#include <cstdlib>
-
 #ifdef HAVE_UNISTD_H
 #  include <unistd.h>
 #endif
@@ -184,10 +182,7 @@ ResultRetriever::get_dest_path(FileType file_type) const
     break;
 
   case FileType::bullseye_cov:
-    if (const auto* fragment = std::getenv("CCACHE_BULLSEYE_FRAGMENT")) {
-      return fragment;
-    }
-    break;
+    return m_ctx.args_info.output_bullseye_cov;
 
   case FileType::coverage_unmangled:
     if (m_ctx.args_info.generating_coverage) {
