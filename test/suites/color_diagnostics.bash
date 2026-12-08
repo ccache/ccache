@@ -56,7 +56,7 @@ color_diagnostics_compiler_emits_urls() {
         | grep -Fq $'\033]8;'
 }
 
-# -fdiagnostics-plain-output was added in GCC 13.
+# -fdiagnostics-plain-output was added in GCC 11.
 color_diagnostics_compiler_supports_plain_output() {
     $COMPILER -fdiagnostics-plain-output -E - </dev/null >/dev/null 2>&1
 }
