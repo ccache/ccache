@@ -2262,6 +2262,25 @@ try {
     }
   }
 
+  if (const auto* fragment = getenv("CCACHE_BULLSEYE_FRAGMENT")) {
+    const auto absolute_path = [&ctx](const fs::path& path) {
+      return path.is_absolute() ? path : ctx.actual_cwd / path;
+    };
+    const auto expected_fragment =
+      absolute_path(util::add_extension(args_info.orig_output_obj, ".cov"));
+    const auto* covfile = getenv("COVFILE");
+    if (!args_info.expect_output_obj
+        || util::is_dev_null_path(args_info.output_obj) || !covfile
+        || absolute_path(fragment) != expected_fragment
+        || absolute_path(covfile) != expected_fragment) {
+      LOG("Expected COVFILE and CCACHE_BULLSEYE_FRAGMENT to name {}",
+          expected_fragment);
+      return tl::unexpected(Statistic::bad_output_file);
+    }
+    args_info.output_bullseye_cov =
+      util::add_extension(args_info.output_obj, ".cov");
+  }
+
   if (util::is_dev_null_path(args_info.output_dep)) {
     args_info.generating_dependencies = false;
   }

@@ -1118,6 +1118,12 @@ write_result(Context& ctx,
     LOG("Dependency file {} missing", ctx.args_info.output_dep);
     return tl::unexpected(Statistic::compiler_produced_no_output);
   }
+  if (!ctx.args_info.output_bullseye_cov.empty()
+      && !serializer.add_file(core::result::FileType::bullseye_cov,
+                              ctx.args_info.output_bullseye_cov)) {
+    LOG("Bullseye fragment {} missing", ctx.args_info.output_bullseye_cov);
+    return tl::unexpected(Statistic::compiler_produced_no_output);
+  }
   if (ctx.args_info.generating_coverage) {
     const auto coverage_file = find_coverage_file(ctx);
     if (!coverage_file.found) {
@@ -1771,6 +1777,10 @@ hash_common_info(const Context& ctx, const util::Args& args, Hash& hash)
   if (!ctx.config.namespace_().empty()) {
     hash.hash_delimiter("namespace");
     hash.hash(ctx.config.namespace_());
+  }
+
+  if (!ctx.args_info.output_bullseye_cov.empty()) {
+    hash.hash_delimiter("bullseye-coverage-fragment-v2");
   }
 
   // The same preprocessed output can produce different results depending on the
@@ -2834,6 +2844,10 @@ from_cache(Context& ctx, FromCacheCallMode mode, const Hash::Digest& result_key)
     core::ResultRetriever result_retriever(ctx, result_key);
     util::UmaskScope umask_scope(ctx.original_umask);
     deserializer.visit(result_retriever);
+    if (!ctx.args_info.output_bullseye_cov.empty()
+        && !result_retriever.restored_bullseye_cov()) {
+      throw core::Error("Missing Bullseye fragment in cached result");
+    }
   } catch (core::ResultRetriever::WriteError& e) {
     LOG("Write error when retrieving result from {}: {}",
         util::format_base16(result_key),

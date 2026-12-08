@@ -49,6 +49,9 @@ struct ArgsInfo
   // The output file being compiled to, potentially rewritten into relative.
   std::filesystem::path output_obj;
 
+  // The BullseyeCoverage fragment next to the object file, if requested.
+  std::filesystem::path output_bullseye_cov;
+
   // The path to the dependency file (implicit or specified with -MFdepfile,
   // -Wp,-MD,depfile or -Wp,-MMD,depfile).
   std::filesystem::path output_dep;
