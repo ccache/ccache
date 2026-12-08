@@ -23,6 +23,53 @@ def test_basic_compilation(ccache_test):
     assert (ccache_test.workdir / "test.obj").exists()
 
 
+@pytest.mark.parametrize("direct", [True, False])
+def test_per_object_pdb_is_restored_and_links(ccache_test, direct):
+    if not direct:
+        ccache_test.env["CCACHE_NODIRECT"] = "1"
+
+    (ccache_test.workdir / "test.c").write_text("int main(void) { return 0; }\n")
+    output = ccache_test.workdir / "output dir"
+    output.mkdir()
+    obj = output / "test.obj"
+    pdb = output / "test.pdb"
+    args = ["/c", "/Zi", "/Fooutput dir/test.obj", "/Fdoutput dir/test.pdb", "test.c"]
+
+    ccache_test.compile(args)
+    assert ccache_test.stats()["miss"] == 1
+    original_obj = obj.read_bytes()
+    original_pdb = pdb.read_bytes()
+
+    # An existing PDB might also be used by compilations outside ccache.
+    ccache_test.compile(args)
+    assert ccache_test.stats()["miss"] == 1
+    assert ccache_test.stats()["total_hit"] == 0
+
+    obj.unlink()
+    pdb.unlink()
+    ccache_test.compile(args)
+    stats = ccache_test.stats()
+    assert stats["miss"] == 1
+    assert stats["direct_hit" if direct else "preprocessed_hit"] == 1
+    assert obj.read_bytes() == original_obj
+    assert pdb.read_bytes() == original_pdb
+
+    ccache_test.run(["link", "/DEBUG:FULL", "/WX", "/OUT:test.exe", str(obj)])
+    assert (ccache_test.workdir / "test.pdb").exists()
+
+    ccache_test.compile(["/c", "/Zi", "/Foother.obj", "/Fdother.pdb", "test.c"])
+    assert ccache_test.stats()["miss"] == 2
+    assert ccache_test.stats()["total_hit"] == 1
+
+
+def test_shared_pdb_bypasses_cache(ccache_test):
+    (ccache_test.workdir / "test.c").write_text("int value;\n")
+    ccache_test.compile(["/c", "/Zi", "/Fdshared.pdb", "test.c"])
+    assert (ccache_test.workdir / "shared.pdb").exists()
+    assert ccache_test.stats()["miss"] == 0
+    assert ccache_test.stats()["total_hit"] == 0
+
+
 def test_cl_environment_variable_runs_compiler(ccache_test):
     source = ccache_test.workdir / "test.c"
     source.write_text("int main() {}\n")

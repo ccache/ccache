@@ -65,6 +65,9 @@ struct ArgsInfo
   // Source dependencies output file (MSVC). Contains pathname if not empty.
   std::filesystem::path output_sd;
 
+  // Compiler PDB specified by MSVC /Fd for a cacheable /Zi compilation.
+  std::filesystem::path output_pdb;
+
   // Split dwarf information (GCC 4.8 and up). Contains pathname if not empty.
   std::filesystem::path output_dwo;
 
