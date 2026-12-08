@@ -2072,6 +2072,28 @@ which increases performance. You can use
 the other wrapper when doing preprocessing (normally by adding `-E`).
 
 
+== BullseyeCoverage
+
+Ccache can store a BullseyeCoverage fragment with the corresponding object
+file. Use `CCACHE_PREFIX=covc` and have your compiler launcher set both
+`COVFILE` and `CCACHE_BULLSEYE_FRAGMENT` to the same fresh file for each
+compilation. Do not point these variables at a shared coverage database.
+Merge the fragments outside ccache after the build.
+
+The launcher must account for the instrumentation inputs in the cache key.
+Use <<config_extra_files_to_hash,`CCACHE_EXTRAFILES`>> for the Bullseye tool and
+configuration that affect instrumentation. Ensure that dependency tracking
+sees the headers used by the instrumented compilation and that cached source
+paths remain valid wherever results are reused. For example, with GCC or
+Clang you can use <<config_depend_mode,depend mode>> with `-MD` to use the
+dependencies reported by the wrapped compiler.
+
+The opt-in separates instrumented cache entries from ordinary entries. If
+the compiler does not produce the fragment, ccache does not cache the
+result. If a cached result lacks the fragment, ccache recompiles instead of
+accepting an object-only hit.
+
+
 == Caveats
 
 * The direct mode fails to pick up new header files in some rare scenarios. See

@@ -52,7 +52,14 @@ public:
                    result::FileType file_type,
                    uint64_t file_size) override;
 
+  bool
+  restored_bullseye_cov() const
+  {
+    return m_restored_bullseye_cov;
+  }
+
 private:
+  bool m_restored_bullseye_cov = false;
   Context& m_ctx;
   std::optional<Hash::Digest> m_result_key;
 

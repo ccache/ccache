@@ -163,6 +163,9 @@ file_type_to_string(FileType type)
 
   case FileType::sarif:
     return ".sarif";
+
+  case FileType::bullseye_cov:
+    return ".bullseye.cov";
   }
 
   return k_unknown_file_type;

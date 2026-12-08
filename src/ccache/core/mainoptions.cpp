@@ -516,6 +516,7 @@ static std::string
 get_version_text(const std::string_view ccache_name)
 {
   auto features = storage::get_features();
+  features.emplace_back("bullseye-coverage");
   if (util::cpu_supports_avx2()) {
     features.emplace_back("avx2");
   }

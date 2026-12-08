@@ -39,6 +39,8 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 
+#include <cstdlib>
+
 #ifdef HAVE_UNISTD_H
 #  include <unistd.h>
 #endif
@@ -90,6 +92,9 @@ ResultRetriever::on_embedded_file(uint8_t file_number,
         util::throw_on_error<WriteError>(
           util::write_file(dest_path, data),
           FMT("Failed to write to {}: ", dest_path));
+        if (file_type == FileType::bullseye_cov) {
+          m_restored_bullseye_cov = true;
+        }
       }
     }
   }
@@ -149,6 +154,9 @@ ResultRetriever::on_raw_file(uint8_t file_number,
     // Windows does). Touching the cache file before restoring would round the
     // output's timestamp to the cache file system's precision (2 s on FAT).
     util::set_timestamps(dest_path);
+    if (file_type == FileType::bullseye_cov) {
+      m_restored_bullseye_cov = true;
+    }
   } else {
     // Should never happen.
     LOG("Did not copy {} since destination path is unknown for type {}",
@@ -173,6 +181,12 @@ ResultRetriever::get_dest_path(FileType file_type) const
   case FileType::stdout_output:
   case FileType::stderr_output:
     // Should never get here.
+    break;
+
+  case FileType::bullseye_cov:
+    if (const auto* fragment = std::getenv("CCACHE_BULLSEYE_FRAGMENT")) {
+      return fragment;
+    }
     break;
 
   case FileType::coverage_unmangled:
