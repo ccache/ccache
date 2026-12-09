@@ -792,6 +792,13 @@ _<<Cache debugging>>_.
     <<config_debug,debug mode>> is enabled. See _<<Cache debugging>>_ for more
     information. The default is 2.
 
+[#config_debug_timestamps]
+*debug_timestamps* (*CCACHE_DEBUGTIMESTAMPS* or *CCACHE_NODEBUGTIMESTAMPS*, see _<<Boolean values>>_ above)::
+
+    If true, debug filenames include a timestamp. The default is true.
+    Set this to false to get stable filenames when comparing debug output
+    across runs. Use a separate *debug_dir* for each run because a later
+    compilation can overwrite debug files at the same path.
 [#config_depend_mode]
 *depend_mode* (*CCACHE_DEPEND* or *CCACHE_NODEPEND*, see _<<Boolean values>>_ above)::
 
