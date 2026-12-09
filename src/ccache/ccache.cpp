@@ -209,6 +209,7 @@ add_prefix(const Context& ctx,
 static std::string
 prepare_debug_path(const fs::path& cwd,
                    const fs::path& debug_dir,
+                   bool debug_timestamps,
                    const util::TimePoint& time_of_invocation,
                    const fs::path& output_obj,
                    std::string_view suffix)
@@ -226,7 +227,9 @@ prepare_debug_path(const fs::path& cwd,
   // in another way in this context. The caller takes care of logging when
   // trying to open the path for writing.
   std::ignore = fs::create_directories(prefix.parent_path());
-
+  if (!debug_timestamps) {
+    return FMT("{}.ccache-{}", prefix, suffix);
+  }
   std::string timestamp;
   const auto tm = util::localtime(time_of_invocation);
   if (tm) {
@@ -256,6 +259,7 @@ init_hash_debug(Context& ctx,
 
   const auto path = prepare_debug_path(ctx.apparent_cwd,
                                        ctx.config.debug_dir(),
+				       ctx.config.debug_timestamps(),
                                        ctx.time_of_invocation,
                                        ctx.args_info.output_obj,
                                        FMT("input-{}", type));
@@ -2891,6 +2895,7 @@ finalize_at_exit(Context& ctx)
   if (ctx.config.debug() && !ctx.args_info.output_obj.empty()) {
     util::logging::dump_log(prepare_debug_path(ctx.apparent_cwd,
                                                ctx.config.debug_dir(),
+					       ctx.config.debug_timestamps(),
                                                ctx.time_of_invocation,
                                                ctx.args_info.output_obj,
                                                "log"));
@@ -3123,6 +3128,7 @@ do_cache_compilation(Context& ctx)
   if (ctx.config.debug() && ctx.config.debug_level() >= 2) {
     const auto path = prepare_debug_path(ctx.apparent_cwd,
                                          ctx.config.debug_dir(),
+					 ctx.config.debug_timestamps(),
                                          ctx.time_of_invocation,
                                          ctx.args_info.orig_output_obj,
                                          "input-text");

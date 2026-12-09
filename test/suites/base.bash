@@ -428,6 +428,24 @@ EOF
             test_failed "<obj>.ccache-input-$ext missing"
         fi
     done
+    # -------------------------------------------------------------------------
+    TEST "CCACHE_NODEBUGTIMESTAMPS"
+
+    unset CCACHE_LOGFILE
+    unset CCACHE_NODIRECT
+    CCACHE_DEBUG=1 CCACHE_DEBUGLEVEL=2 CCACHE_NODEBUGTIMESTAMPS=1 \
+        $CCACHE_COMPILE -c test1.c
+
+    expect_exists test1.o.ccache-log
+    expect_exists test1.o.ccache-input-text
+    for ext in c p d; do
+        expect_exists "test1.o.ccache-input-$ext"
+    done
+    for path in test1.o.*.ccache-*; do
+        if [ -e "$path" ]; then
+            test_failed "Unexpected timestamped debug file: $path"
+        fi
+    done
 
     # -------------------------------------------------------------------------
     TEST "CCACHE_DEBUG with too hard option"
