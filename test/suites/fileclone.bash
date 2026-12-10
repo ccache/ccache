@@ -1,6 +1,18 @@
 SUITE_fileclone_PROBE() {
     touch file1
-    if ! cp --reflink=always file1 file2 >/dev/null 2>&1; then
+    if $HOST_OS_APPLE; then
+        # cp -c silently falls back to copying, so call clonefile(2) directly.
+        if ! command -v python3 >/dev/null; then
+            echo "python3 is not available"
+        elif ! python3 -c '
+import ctypes
+import sys
+
+sys.exit(ctypes.CDLL(None).clonefile(b"file1", b"file2", 0) != 0)
+' >/dev/null 2>&1; then
+            echo "file system doesn't support file cloning"
+        fi
+    elif ! cp --reflink=always file1 file2 >/dev/null 2>&1; then
         echo "file system doesn't support file cloning"
     fi
 }
