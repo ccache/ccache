@@ -33,6 +33,26 @@ SUITE_fileclone() {
     fi
 
     # -------------------------------------------------------------------------
+    TEST "Recache to existing raw file"
+
+    generate_code 1 test.c
+
+    CCACHE_FILECLONE=1 $CCACHE_COMPILE -c test.c
+    expect_stat cache_miss 1
+    expect_stat files_in_cache 2
+
+    # Note: CCACHE_DEBUG=1 below is needed for the test case.
+    CCACHE_FILECLONE=1 CCACHE_RECACHE=1 CCACHE_DEBUG=1 $CCACHE_COMPILE -c test.c
+    expect_stat recache 1
+    expect_stat files_in_cache 2
+    if ! grep -q 'Cloning test.o to' test.o.*.ccache-log; then
+        test_failed "Did not try to clone file"
+    fi
+    if grep -q 'Failed to clone' test.o.*.ccache-log; then
+        test_failed "Failed to clone"
+    fi
+
+    # -------------------------------------------------------------------------
     TEST "Cloning not used for stored non-raw result"
 
     generate_code 1 test.c
