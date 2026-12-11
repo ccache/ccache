@@ -282,6 +282,7 @@ clone_file(const fs::path& src, const fs::path& dest, bool via_tmp_file)
   }
 #  elif defined(__APPLE__)
   (void)via_tmp_file;
+  std::ignore = fs::remove(dest); // clonefile(2) fails if dest exists.
   if (clonefile(
         util::pstr(src).c_str(), util::pstr(dest).c_str(), CLONE_NOOWNERCOPY)
       != 0) {
