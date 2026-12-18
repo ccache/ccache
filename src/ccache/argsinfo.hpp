@@ -51,6 +51,8 @@ struct ArgsInfo
 
   // The BullseyeCoverage fragment next to the object file, if requested.
   std::filesystem::path output_bullseye_cov;
+  bool bullseye_disabled = false;
+  bool full_dependencies = false;
 
   // The path to the dependency file (implicit or specified with -MFdepfile,
   // -Wp,-MD,depfile or -Wp,-MMD,depfile).

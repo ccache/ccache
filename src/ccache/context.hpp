@@ -64,6 +64,9 @@ public:
   // Current working directory according to $PWD (falling back to getcwd(3)).
   std::filesystem::path apparent_cwd;
 
+  // Native Bullseye mode: prefix both cache misses and uncached fallbacks.
+  std::filesystem::path bullseye_covc;
+
   // The original argument list.
   util::Args orig_args;
 

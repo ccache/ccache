@@ -2074,6 +2074,40 @@ the other wrapper when doing preprocessing (normally by adding `-E`).
 
 == BullseyeCoverage
 
+=== Automatic fragments
+
+For a fresh C/C++ build, set `CCACHE_BULLSEYE=1` and point `COVFILE` at
+the absolute path of the build's final coverage database. Enable this only
+for the build step, not for configure-time compiler probes. Put Bullseye's
+`covc` on `PATH`. Use a compiler launcher, for example:
+
+----
+COVFILE="$PWD/coverage.cov" CCACHE_BULLSEYE=1 ccache g++ -MD -MF foo.d -c foo.cpp -o foo.o
+----
+
+Ccache runs `covc` on a miss, restoring both `foo.o` and `foo.o.cov` on a
+hit. It uses the instrumented compiler's dependencies, not an independent
+preprocessor run. GCC and Clang compilations without full dependencies
+(`-MD`) still run through Bullseye but bypass caching. The caller's storage,
+read/write policy and namespace are preserved. Use the real compiler or
+Bullseye's compiler symlink, not an intermediate compiler script. Do not
+override the coverage file or conditionally disable instrumentation via
+`covc.cfg` or `COVCOPT` (`--file` or `--if-enabled`).
+
+Start with a fresh build tree and no stale coverage database or records.
+Each compilation records its absolute fragment path in a separate `.path`
+file under `$COVFILE.fragments/` by default. Set `CCACHE_BULLSEYE_RECORD_DIR`
+to an absolute directory to collect these records elsewhere, for example
+`CCACHE_BULLSEYE_RECORD_DIR="$PWD/build/records"`. Use a separate directory
+per build. This setting does not move the object-side `.cov` files or affect
+cache keys. After the build succeeds, check that every recorded fragment
+is present and nonempty. Merge those fragments, plus the original `COVFILE`
+if other commands wrote to it, into a temporary database with `covmerge`,
+then replace `COVFILE`. Translation units defining `BullseyeCoverageDisable`
+are compiled without instrumentation and have no record.
+
+=== Explicit fragments
+
 Ccache can store a BullseyeCoverage fragment with the corresponding object
 file. Use `CCACHE_PREFIX=covc` and have your compiler launcher set both
 `COVFILE` and `CCACHE_BULLSEYE_FRAGMENT` to the object path with `.cov`
