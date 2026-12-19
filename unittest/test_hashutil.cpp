@@ -315,14 +315,16 @@ TEST_CASE("hash_multicommand_output_error_handling")
   CHECK(!hash_multicommand_output(h2, "false; true", "not used"));
 }
 
-TEST_CASE("find_clang_cc1_triple")
+TEST_CASE("find_clang_cc1_arg")
 {
-  CHECK(find_clang_cc1_triple(
-          " \"clang-cl.exe\" \"-cc1\" \"-triple\" "
-          "\"x86_64-pc-windows-msvc19.44.35229\" \"-emit-pch\"\n")
+  const std::string_view output =
+    " \"clang-cl.exe\" \"-cc1\" \"-triple\" "
+    "\"x86_64-pc-windows-msvc19.44.35229\" \"-emit-pch\" \"-o\" \"pch.pch\"\n";
+  CHECK(find_clang_cc1_arg(output, "-triple")
         == "x86_64-pc-windows-msvc19.44.35229");
-  CHECK(find_clang_cc1_triple("clang version 19.1.7\n").empty());
-  CHECK(find_clang_cc1_triple(" \"-cc1\" \"-triple\" \"x86_64").empty());
+  CHECK(find_clang_cc1_arg(output, "-o") == "pch.pch");
+  CHECK(find_clang_cc1_arg("clang version 19.1.7\n", "-triple").empty());
+  CHECK(find_clang_cc1_arg(" \"-cc1\" \"-o\" \"pch", "-o").empty());
 }
 
 TEST_CASE("check_for_temporal_macros")

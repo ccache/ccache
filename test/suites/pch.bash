@@ -85,26 +85,32 @@ pch_suite_common() {
     # -------------------------------------------------------------------------
     TEST "Create .gch, -c, no -o, with opt-in"
 
+    # Clang 18 and newer name the PCH pch.h.pch instead of pch.h.gch.
+    $COMPILER $SYSROOT -c pch.h
+    pch_file=$(echo pch.h.*)
+    rm $pch_file
+
     CCACHE_SLOPPINESS="$DEFAULT_SLOPPINESS pch_defines" $CCACHE_COMPILE $SYSROOT -c pch.h
     expect_stat direct_cache_hit 0
     expect_stat preprocessed_cache_hit 0
     expect_stat cache_miss 1
-    rm pch.h.gch
+    expect_exists $pch_file
+    rm $pch_file
 
     CCACHE_SLOPPINESS="$DEFAULT_SLOPPINESS pch_defines" $CCACHE_COMPILE $SYSROOT -c pch.h
     expect_stat direct_cache_hit 1
     expect_stat preprocessed_cache_hit 0
     expect_stat cache_miss 1
-    expect_exists pch.h.gch
+    expect_exists $pch_file
 
     echo '#include <string.h> /*change pch*/' >>pch.h
     backdate pch.h
-    rm pch.h.gch
+    rm $pch_file
     CCACHE_SLOPPINESS="$DEFAULT_SLOPPINESS pch_defines" $CCACHE_COMPILE $SYSROOT -c pch.h
     expect_stat direct_cache_hit 1
     expect_stat preprocessed_cache_hit 0
     expect_stat cache_miss 2
-    expect_exists pch.h.gch
+    expect_exists $pch_file
 
     # -------------------------------------------------------------------------
     TEST "Create .gch, no -c, -o, with opt-in"

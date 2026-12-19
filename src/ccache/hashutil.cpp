@@ -549,9 +549,9 @@ find_incbin_directive(std::string_view str, size_t start)
 }
 
 std::string_view
-find_clang_cc1_triple(std::string_view driver_output)
+find_clang_cc1_arg(std::string_view driver_output, std::string_view option)
 {
-  constexpr std::string_view marker = R"("-triple" ")";
+  const std::string marker = FMT(R"("{}" ")", option);
   const size_t marker_pos = driver_output.find(marker);
   if (marker_pos == std::string_view::npos) {
     return {};
