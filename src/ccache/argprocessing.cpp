@@ -95,12 +95,14 @@ public:
   bool found_Wa_a_opt = false;
   bool found_msvc_assembler_listing_opt = false;
   bool msvc_assembler_listing_path_is_directory = false;
+  bool found_msvc_minimal_rebuild = false;
   bool rewrite_FI_args = false;
   bool output_sarif_is_directory = false;
 
   std::string explicit_language;             // As specified with -x.
   std::string input_charset_option;          // -finput-charset=...
   std::string last_seen_msvc_z_debug_option; // /Z7, /Zi or /ZI
+  fs::path msvc_pdb_path;                    // /Fd
   std::string msvc_assembler_listing_extension;
   fs::path msvc_assembler_listing_path;
 
@@ -1205,8 +1207,13 @@ process_option_arg(const Context& ctx,
   }
 
   if (config.is_compiler_group_msvc() && arg.starts_with("-Fd")) {
+    state.msvc_pdb_path = arg.substr(3);
     state.add_compiler_only_arg_no_hash(args[i]);
     return Statistic::none;
+  }
+
+  if (config.is_compiler_group_msvc() && arg == "-Gm") {
+    state.found_msvc_minimal_rebuild = true;
   }
 
   if (config.is_compiler_group_msvc()
@@ -2027,8 +2034,8 @@ try {
   }
 
   if (!state.last_seen_msvc_z_debug_option.empty()
-      && state.last_seen_msvc_z_debug_option.substr(2) != "7") {
-    // /Zi and /ZI are unsupported, but /Z7 is fine.
+      && state.last_seen_msvc_z_debug_option.ends_with("ZI")) {
+    // Edit and Continue is not supported.
     LOG("Compiler option {} is unsupported",
         state.last_seen_msvc_z_debug_option);
     return tl::unexpected(Statistic::unsupported_compiler_option);
@@ -2100,6 +2107,27 @@ try {
 
   args_info.orig_output_obj = args_info.output_obj;
   args_info.output_obj = core::make_relative_path(ctx, args_info.output_obj);
+
+  if (!state.last_seen_msvc_z_debug_option.empty()
+      && state.last_seen_msvc_z_debug_option.ends_with("Zi")) {
+    auto pdb_path = state.msvc_pdb_path;
+    if (pdb_path.has_filename() && !pdb_path.has_extension()) {
+      pdb_path += ".pdb";
+    }
+    // A cache entry can only restore a PDB owned by this object. Require
+    // /Fd to name the same path as the .obj, with a .pdb extension.
+    if (args_info.orig_output_obj.extension() != ".obj"
+        || pdb_path != util::with_extension(args_info.orig_output_obj, ".pdb")
+        || (pdb_path.has_root_name() && !pdb_path.is_absolute())
+        || state.found_Yc || state.found_Yu || state.found_msvc_minimal_rebuild
+        || state.found_syntax_only || state.found_analyze_opt) {
+      LOG("Unsupported MSVC /Zi compilation: expected a per-object PDB");
+      return tl::unexpected(Statistic::unsupported_compiler_option);
+    }
+    args_info.output_pdb = std::move(pdb_path);
+    // The object can embed the absolute PDB path.
+    state.hash_actual_cwd = true;
+  }
 
   if (state.found_msvc_assembler_listing_opt) {
     args_info.output_al = state.msvc_assembler_listing_path;

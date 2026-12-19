@@ -1101,6 +1101,12 @@ write_result(Context& ctx,
   if (!stdout_data.empty()) {
     serializer.add_data(core::result::FileType::stdout_output, stdout_data);
   }
+  if (!ctx.args_info.output_pdb.empty()
+      && !serializer.add_file(core::result::FileType::msvc_pdb,
+                              ctx.args_info.output_pdb)) {
+    LOG("Compiler PDB {} missing", ctx.args_info.output_pdb);
+    return tl::unexpected(Statistic::compiler_produced_no_output);
+  }
   if (ctx.args_info.expect_output_obj
       && !serializer.add_file(core::result::FileType::object,
                               ctx.args_info.output_obj)) {
@@ -1924,6 +1930,11 @@ hash_common_info(const Context& ctx, const util::Args& args, Hash& hash)
     LOG("Hashing object filename due to -gsplit-dwarf");
     hash.hash_delimiter("object file");
     hash.hash(util::pstr(ctx.args_info.output_obj.filename()));
+  }
+
+  if (!ctx.args_info.output_pdb.empty()) {
+    hash.hash_delimiter("compiler PDB path");
+    hash.hash(ctx.args_info.output_pdb);
   }
 
   if (ctx.args_info.profile_arcs) {
@@ -3188,6 +3199,15 @@ do_cache_compilation(Context& ctx)
         return tl::unexpected(Statistic::unsupported_environment_variable);
       }
     }
+  }
+
+  // MSVC can update a PDB in place. Don't cache that update or replace a PDB
+  // that another compilation might already be using.
+  if (!ctx.args_info.output_pdb.empty()
+      && DirEntry(ctx.args_info.output_pdb).error_number() != ENOENT) {
+    LOG("Not caching compilation unless PDB {} is absent",
+        ctx.args_info.output_pdb);
+    return tl::unexpected(Statistic::unsupported_compiler_option);
   }
 
   if (ctx.config.depend_mode()
