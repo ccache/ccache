@@ -226,6 +226,7 @@ jobs:
           install: >-
             git
             diffutils
+            perl
             tar
           pacboy: >-
             toolchain:p
