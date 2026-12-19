@@ -1212,8 +1212,10 @@ See _<<C++ modules>>_ for details.
 *pch_defines*::
 
     *Use case*: Projects with precompiled headers. +
-    *Effect*: Relaxes checking of `#define` directives in precompiled headers. +
-    *Trade-off*: May not detect some macro definition changes.
+    *Effect*: Allows caching compilations that create a GCC or Clang
+    precompiled header. +
+    *Trade-off*: With Clang, a precompiled header from the cache may refer to
+    the headers in the directory where it was first created.
 +
 See _<<Precompiled headers>>_ for details.
 
@@ -1917,8 +1919,9 @@ Required configuration:
 
 1. Set <<config_sloppiness,*sloppiness*>> to `pch_defines,time_macros`
 
-   * This is needed because ccache can't detect time macro usage or `#define`
-     changes when using PCH.
+   * `pch_defines` is needed to cache the creation of a PCH.
+   * `time_macros` is needed because ccache can't detect time macro usage when
+     using PCH.
    * Consider adding `include_file_mtime,include_file_ctime` for newly created
      files (see _<<Handling of newly created source files>>_).
 
