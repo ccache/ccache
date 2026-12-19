@@ -68,3 +68,25 @@ def test_pch_define_change_is_miss(ccache_test, direct_mode, define_in):
             ["cl", "/c", "/Yupch.h", "/Fppch.pch", "use.cpp"], check=False
         )
         assert result.returncode == 0, result.stdout
+
+
+# With /Yc, /Fp names the output. A build system's clean step may keep the old
+# .pch, which must not change the key.
+@pytest.mark.parametrize("depend_mode", [False, True])
+def test_pch_left_from_earlier_compile_is_direct_hit(ccache_test, depend_mode):
+    if depend_mode:
+        ccache_test.env["CCACHE_DEPEND"] = "1"
+    (ccache_test.workdir / "pch.h").write_text("int x;\n")
+    (ccache_test.workdir / "pch.cpp").write_text('#include "pch.h"\n')
+    # Absolute, as CMake passes it. ccache records whether a relative path
+    # exists only for the -Fp spelling, so a relative /Fp would hit either way.
+    pch = ccache_test.workdir / "pch.pch"
+    command = ["/c", "/Ycpch.h", f"/Fp{pch}", "pch.cpp"]
+
+    ccache_test.compile(command)
+    assert ccache_test.stats()["miss"] == 1
+    (ccache_test.workdir / "pch.obj").unlink()
+
+    ccache_test.compile(command)
+    assert ccache_test.stats()["direct_hit"] == 1
+    assert ccache_test.stats()["miss"] == 1
