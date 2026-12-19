@@ -100,6 +100,9 @@ enum class FileType : UnderlyingFileTypeInt {
   // sarif output files produced by MSVC /experimental:log or GCC
   // -fdiagnostics-{add,set}-output=sarif:file=...
   sarif = 14,
+
+  // Per-compilation BullseyeCoverage fragment.
+  bullseye_cov = 15,
 };
 
 const char* file_type_to_string(FileType type);

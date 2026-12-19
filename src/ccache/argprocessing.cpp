@@ -717,6 +717,16 @@ process_option_arg(const Context& ctx,
   // state.*_args since it's potentially != args[i].
   std::string arg = make_dash_option(ctx.config, args[i]);
 
+  // Inspect expanded arguments, including definitions in response files.
+  if (!ctx.bullseye_covc.empty() && arg.starts_with("-D")) {
+    const auto define =
+      arg == "-D" && i + 1 < args.size() ? args[i + 1] : arg.substr(2);
+    if (define == "BullseyeCoverageDisable"
+        || define.starts_with("BullseyeCoverageDisable=")) {
+      args_info.bullseye_disabled = true;
+    }
+  }
+
   // Exit early if we notice a non-option argument right away.
   if (arg.empty() || (arg[0] != '-' && arg[0] != '@')) {
     return std::nullopt;
@@ -1226,6 +1236,7 @@ process_option_arg(const Context& ctx,
           || arg == "--generate-nonsystem-dependencies-with-compile")) {
     state.found_md_or_mmd_opt = true;
     args_info.generating_dependencies = true;
+    args_info.full_dependencies = arg == "-MD";
     state.add_compiler_only_arg(args[i]);
     return Statistic::none;
   }
@@ -2260,6 +2271,25 @@ try {
       LOG("Not a regular file: {}", args_info.output_obj);
       return tl::unexpected(Statistic::bad_output_file);
     }
+  }
+
+  if (const auto* fragment = getenv("CCACHE_BULLSEYE_FRAGMENT")) {
+    const auto absolute_path = [&ctx](const fs::path& path) {
+      return path.is_absolute() ? path : ctx.actual_cwd / path;
+    };
+    const auto expected_fragment =
+      absolute_path(util::add_extension(args_info.orig_output_obj, ".cov"));
+    const auto* covfile = getenv("COVFILE");
+    if (!args_info.expect_output_obj
+        || util::is_dev_null_path(args_info.output_obj) || !covfile
+        || absolute_path(fragment) != expected_fragment
+        || absolute_path(covfile) != expected_fragment) {
+      LOG("Expected COVFILE and CCACHE_BULLSEYE_FRAGMENT to name {}",
+          expected_fragment);
+      return tl::unexpected(Statistic::bad_output_file);
+    }
+    args_info.output_bullseye_cov =
+      util::add_extension(args_info.output_obj, ".cov");
   }
 
   if (util::is_dev_null_path(args_info.output_dep)) {

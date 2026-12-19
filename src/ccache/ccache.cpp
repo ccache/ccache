@@ -182,6 +182,10 @@ add_prefix(const Context& ctx,
            util::Args& args,
            const std::string& prefix_command)
 {
+  if (!ctx.bullseye_covc.empty() && !ctx.args_info.bullseye_disabled) {
+    args.push_front(util::pstr(ctx.bullseye_covc).str());
+    return;
+  }
   if (prefix_command.empty()) {
     return;
   }
@@ -1118,6 +1122,17 @@ write_result(Context& ctx,
     LOG("Dependency file {} missing", ctx.args_info.output_dep);
     return tl::unexpected(Statistic::compiler_produced_no_output);
   }
+  if (!ctx.args_info.output_bullseye_cov.empty()
+      && (DirEntry(ctx.args_info.output_bullseye_cov).size() == 0
+          || !serializer.add_file(core::result::FileType::bullseye_cov,
+                                  ctx.args_info.output_bullseye_cov))) {
+    if (!ctx.bullseye_covc.empty()) {
+      throw core::Fatal(FMT("Bullseye produced no coverage for {}",
+                            ctx.args_info.orig_output_obj));
+    }
+    LOG("Bullseye fragment {} missing", ctx.args_info.output_bullseye_cov);
+    return tl::unexpected(Statistic::compiler_produced_no_output);
+  }
   if (ctx.args_info.generating_coverage) {
     const auto coverage_file = find_coverage_file(ctx);
     if (!coverage_file.found) {
@@ -1762,6 +1777,54 @@ find_xcode_compiler(const fs::path& compiler_name)
 }
 #endif
 
+static tl::expected<void, Failure>
+hash_bullseye_inputs(const Context& ctx, Hash& hash)
+{
+  // Instrumentation depends on paths as well as the preprocessor inputs.
+  hash.hash_delimiter("bullseye-auto-v1");
+  hash.hash(ctx.actual_cwd);
+  hash.hash_delimiter("fragment");
+  hash.hash(ctx.args_info.output_bullseye_cov);
+  for (auto name : {"COVCOPT", "COVSRCDIR", "COVCCFG"}) {
+    if (const char* value = getenv(name)) {
+      hash.hash_delimiter(name);
+      hash.hash(value);
+    }
+  }
+  hash.hash_delimiter("covc");
+  hash.hash(ctx.bullseye_covc);
+  if (!hash_binary_file(ctx, hash, ctx.bullseye_covc)) {
+    return tl::unexpected(Statistic::error_hashing_extra_file);
+  }
+  std::vector<fs::path> configs = {ctx.bullseye_covc.parent_path()
+                                   / "covc.cfg"};
+  if (auto home = util::getenv_path("HOME")) {
+    configs.push_back(*home / "covc.cfg");
+  }
+  if (auto config = util::getenv_path("COVCCFG")) {
+    configs.push_back(*config);
+  }
+  for (const auto& path : configs) {
+    if (DirEntry(path).error_number() == ENOENT) {
+      continue;
+    }
+    // covc expands $NAME references in config files before instrumenting.
+    const auto contents = util::read_file<std::string>(path);
+    if (!contents) {
+      return tl::unexpected(Statistic::error_hashing_extra_file);
+    }
+    const auto options = util::expand_environment_variables(*contents);
+    if (!options) {
+      return tl::unexpected(Statistic::error_hashing_extra_file);
+    }
+    hash.hash_delimiter("covc.cfg");
+    hash.hash(path);
+    hash.hash_delimiter("options");
+    hash.hash(*options);
+  }
+  return {};
+}
+
 // update a hash with information common for the direct and preprocessor modes.
 static tl::expected<void, Failure>
 hash_common_info(const Context& ctx, const util::Args& args, Hash& hash)
@@ -1771,6 +1834,12 @@ hash_common_info(const Context& ctx, const util::Args& args, Hash& hash)
   if (!ctx.config.namespace_().empty()) {
     hash.hash_delimiter("namespace");
     hash.hash(ctx.config.namespace_());
+  }
+
+  if (!ctx.bullseye_covc.empty()) {
+    TRY(hash_bullseye_inputs(ctx, hash));
+  } else if (!ctx.args_info.output_bullseye_cov.empty()) {
+    hash.hash_delimiter("bullseye-coverage-fragment-v2");
   }
 
   // The same preprocessed output can produce different results depending on the
@@ -2834,6 +2903,11 @@ from_cache(Context& ctx, FromCacheCallMode mode, const Hash::Digest& result_key)
     core::ResultRetriever result_retriever(ctx, result_key);
     util::UmaskScope umask_scope(ctx.original_umask);
     deserializer.visit(result_retriever);
+    if (!ctx.args_info.output_bullseye_cov.empty()
+        && (!result_retriever.restored_bullseye_cov()
+            || DirEntry(ctx.args_info.output_bullseye_cov).size() == 0)) {
+      throw core::Error("Missing or empty Bullseye fragment in cached result");
+    }
   } catch (core::ResultRetriever::WriteError& e) {
     LOG("Write error when retrieving result from {}: {}",
         util::format_base16(result_key),
@@ -2942,6 +3016,18 @@ initialize(Context& ctx, const char* const* argv, bool invoked_as_masquerade)
   }
 
   find_compiler(ctx, &find_non_ccache_executable, invoked_as_masquerade);
+  if (!ctx.bullseye_covc.empty()
+      && fs::equivalent(ctx.orig_args[0], ctx.bullseye_covc)) {
+    // CMake may have selected Bullseye's gcc/g++ interceptor via PATH.
+    // Hash the real compiler and run covc exactly once.
+    const auto name = fs::path(ctx.orig_args[0]).filename().string();
+    const auto compiler =
+      find_non_ccache_executable(ctx, name, ctx.orig_args[0]);
+    if (compiler.empty()) {
+      throw core::Fatal(FMT("No real compiler behind Bullseye {}", name));
+    }
+    ctx.orig_args[0] = compiler;
+  }
 
   // Guess compiler after logging the config value in order to be able to
   // display "compiler_type = auto" before overwriting the value with the
@@ -3042,6 +3128,44 @@ split_argv(int argc, const char* const* argv)
   return argv_parts;
 }
 
+static void
+configure_bullseye(Context& ctx, std::vector<std::string>& settings)
+{
+  if (getenv("CCACHE_BULLSEYE_FRAGMENT")) {
+    throw core::Fatal(
+      "Do not combine automatic and explicit Bullseye fragments");
+  }
+  const auto coverage = util::getenv_path("COVFILE");
+  if (!coverage || !coverage->is_absolute() || !coverage->has_filename()) {
+    throw core::Fatal("CCACHE_BULLSEYE requires an absolute COVFILE");
+  }
+  ctx.bullseye_covc =
+    find_executable_in_path("covc", util::getenv_path_list("PATH"));
+  if (ctx.bullseye_covc.empty()) {
+    throw core::Fatal("CCACHE_BULLSEYE requires covc in PATH");
+  }
+  if (const char* root = getenv("COVSRCDIR"); !root || !*root) {
+    util::setenv("COVSRCDIR", util::pstr(coverage->parent_path()).str());
+  }
+  // Use the instrumented compiler's dependencies. Keep caller-specified
+  // storage, access policy, namespace and extra hash inputs.
+  settings.insert(settings.end(),
+                  {"compiler=",
+                   "compiler_check=content",
+                   "compiler_type=auto",
+                   "base_dir=",
+                   "depend_mode=true",
+                   "direct_mode=true",
+                   "hash_dir=true",
+                   "ignore_headers_in_manifest=",
+                   "ignore_options=",
+                   "pch_external_checksum=false",
+                   "prefix_command=",
+                   "prefix_command_cpp=",
+                   "sloppiness="});
+  util::unsetenv("CCACHE_BULLSEYE");
+}
+
 // The entry point when invoked to cache a compilation.
 static int
 cache_compilation(int argc, const char* const* argv)
@@ -3075,6 +3199,13 @@ cache_compilation(int argc, const char* const* argv)
     }
 
     Context ctx(ccache_exe_dir);
+    if (const char* mode = getenv("CCACHE_BULLSEYE")) {
+      if (mode == "1"sv || mode == "true"sv) {
+        configure_bullseye(ctx, argv_parts.config_settings);
+      } else if (mode != "0"sv && mode != "false"sv) {
+        throw core::Fatal("Expected CCACHE_BULLSEYE to be 1, true, 0 or false");
+      }
+    }
     ctx.initialize(std::move(argv_parts.compiler_and_args),
                    argv_parts.config_settings);
     // The signal handler stores its address globally, so allocate it on the
@@ -3147,6 +3278,52 @@ cache_compilation(int argc, const char* const* argv)
   return EXIT_SUCCESS;
 }
 
+static tl::expected<void, Failure>
+prepare_bullseye_fragment(Context& ctx)
+{
+  auto& info = ctx.args_info;
+  if (info.bullseye_disabled || !info.expect_output_obj
+      || util::is_dev_null_path(info.output_obj)
+      || (info.actual_language != "c" && info.actual_language != "c++")) {
+    return tl::unexpected(Statistic::unsupported_compiler_option);
+  }
+
+  const auto coverage = *util::getenv_path("COVFILE");
+  const auto fragment =
+    util::add_extension(ctx.actual_cwd / info.orig_output_obj, ".cov");
+  if (fragment.lexically_normal() == coverage.lexically_normal()
+      || fs::equivalent(fragment, coverage)) {
+    throw core::Fatal("COVFILE must not name an object fragment");
+  }
+
+  // One record per object avoids concurrent appends. Write it before lookup
+  // so a missing fragment (even on read-only fallback) fails the final merge.
+  const auto record_dir = util::getenv_path("CCACHE_BULLSEYE_RECORD_DIR")
+                            .value_or(util::add_extension(coverage, ".fragments"));
+  if (!record_dir.is_absolute()) {
+    throw core::Fatal("CCACHE_BULLSEYE_RECORD_DIR must be an absolute path");
+  }
+  const auto record =
+    record_dir / (util::format_base16(Hash().hash(fragment).digest()) + ".path");
+  if (!fs::create_directories(record_dir)
+      || !util::write_file(record, util::pstr(fragment).str())) {
+    throw core::Fatal(FMT("Could not write Bullseye record {}", record));
+  }
+  if (!util::remove(fragment)) {
+    throw core::Fatal(FMT("Could not prepare Bullseye fragment {}", fragment));
+  }
+  info.output_bullseye_cov = fragment;
+  util::setenv("COVFILE", util::pstr(fragment).str());
+  LOG("Bullseye fragment: {}", fragment);
+  if (!ctx.config.direct_mode()
+      || !(info.generating_includes
+           || (info.generating_dependencies && info.full_dependencies))) {
+    LOG("Bullseye requires complete compiler dependencies; bypassing cache");
+    return tl::unexpected(Statistic::unsupported_compiler_option);
+  }
+  return {};
+}
+
 static tl::expected<CompilationSuccess, Failure>
 do_cache_compilation(Context& ctx)
 {
@@ -3167,6 +3344,10 @@ do_cache_compilation(Context& ctx)
   util::setenv("CCACHE_DISABLE", "1");
 
   TRY_ASSIGN(auto processed_args, process_args(ctx));
+
+  if (!ctx.bullseye_covc.empty()) {
+    TRY(prepare_bullseye_fragment(ctx));
+  }
 
   // VS_UNICODE_OUTPUT prevents capturing stdout/stderr, as the output is sent
   // directly to Visual Studio.
