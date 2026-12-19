@@ -1918,12 +1918,11 @@ hash_common_info(const Context& ctx, const util::Args& args, Hash& hash)
 
   if (ctx.args_info.seen_split_dwarf) {
     // When using -gsplit-dwarf the object file includes a link to the
-    // corresponding .dwo file based on the target object filename, so hashing
-    // the object file path will do it, although just hashing the object file
-    // base name would be enough.
+    // corresponding .dwo file based on the object file path given to the
+    // compiler, directory included, so hash that path.
     LOG("Hashing object filename due to -gsplit-dwarf");
     hash.hash_delimiter("object file");
-    hash.hash(util::pstr(ctx.args_info.output_obj.filename()));
+    hash.hash(ctx.args_info.output_obj);
   }
 
   if (ctx.args_info.profile_arcs) {
