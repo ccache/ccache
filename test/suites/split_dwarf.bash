@@ -1,6 +1,6 @@
 SUITE_split_dwarf_PROBE() {
     touch test.c
-    if ! $COMPILER -c -gsplit-dwarf test.c 2>/dev/null || [ ! -e test.dwo ]; then
+    if ! $COMPILER -c -g -gsplit-dwarf test.c 2>/dev/null || [ ! -e test.dwo ]; then
         echo "-gsplit-dwarf not supported by compiler"
     elif ! $COMPILER -fdebug-prefix-map=a=b -c test.c 2>/dev/null; then
         echo "-fdebug-prefix-map not supported by compiler"
@@ -29,6 +29,9 @@ SUITE_split_dwarf() {
     # -------------------------------------------------------------------------
     TEST "Directory is hashed if using -gsplit-dwarf"
 
+    # Without -g, Clang 12 and newer write no .dwo file, so this also tests
+    # that ccache handles a missing .dwo file.
+
     cd dir1
     $CCACHE_COMPILE -I$(pwd)/include -c src/test.c -gsplit-dwarf
     expect_stat direct_cache_hit 0
@@ -48,18 +51,29 @@ SUITE_split_dwarf() {
     # -------------------------------------------------------------------------
     TEST "Output filename is hashed if using -gsplit-dwarf"
 
+    # Clang's CodeView debug information records the compiler command line,
+    # which differs from a direct compilation since ccache adds
+    # -fcolor-diagnostics.
+    debug_flags=-g
+    if $COMPILER_TYPE_CLANG && $COMPILER_USES_MSVC; then
+        debug_flags="-g -gno-codeview-command-line"
+    elif $COMPILER_TYPE_GCC; then
+        # GCC records ccache's -fdiagnostics-urls=always in DW_AT_producer.
+        debug_flags="-g -gno-record-gcc-switches"
+    fi
+
     cd dir1
 
-    $COMPILER -I$(pwd)/include -c src/test.c -o test.o -gsplit-dwarf
+    $COMPILER -I$(pwd)/include -c src/test.c -o test.o $debug_flags -gsplit-dwarf
     mv test.o reference.o
     mv test.dwo reference.dwo
 
-    $COMPILER -I$(pwd)/include -c src/test.c -o test.o -gsplit-dwarf
+    $COMPILER -I$(pwd)/include -c src/test.c -o test.o $debug_flags -gsplit-dwarf
     mv test.o reference2.o
     mv test.dwo reference2.dwo
 
     if is_equal_object_files reference.o reference2.o; then
-        $CCACHE_COMPILE -I$(pwd)/include -c src/test.c -o test.o -gsplit-dwarf
+        $CCACHE_COMPILE -I$(pwd)/include -c src/test.c -o test.o $debug_flags -gsplit-dwarf
         expect_equal_object_files reference.o test.o
         expect_equal_object_files reference.dwo test.dwo
         expect_stat direct_cache_hit 0
@@ -67,7 +81,7 @@ SUITE_split_dwarf() {
         expect_stat cache_miss 1
         expect_stat files_in_cache 2
 
-        $CCACHE_COMPILE -I$(pwd)/include -c src/test.c -o test.o -gsplit-dwarf
+        $CCACHE_COMPILE -I$(pwd)/include -c src/test.c -o test.o $debug_flags -gsplit-dwarf
         expect_equal_object_files reference.o test.o
         expect_equal_object_files reference.dwo test.dwo
         expect_stat direct_cache_hit 1
@@ -75,11 +89,11 @@ SUITE_split_dwarf() {
         expect_stat cache_miss 1
         expect_stat files_in_cache 2
 
-        $COMPILER -I$(pwd)/include -c src/test.c -o test2.o -gsplit-dwarf
+        $COMPILER -I$(pwd)/include -c src/test.c -o test2.o $debug_flags -gsplit-dwarf
         mv test2.o reference2.o
         mv test2.dwo reference2.dwo
 
-        $CCACHE_COMPILE -I$(pwd)/include -c src/test.c -o test2.o -gsplit-dwarf
+        $CCACHE_COMPILE -I$(pwd)/include -c src/test.c -o test2.o $debug_flags -gsplit-dwarf
         expect_equal_object_files reference2.o test2.o
         expect_equal_object_files reference2.dwo test2.dwo
         expect_stat direct_cache_hit 1
@@ -87,7 +101,7 @@ SUITE_split_dwarf() {
         expect_stat cache_miss 2
         expect_stat files_in_cache 4
 
-        $CCACHE_COMPILE -I$(pwd)/include -c src/test.c -o test2.o -gsplit-dwarf
+        $CCACHE_COMPILE -I$(pwd)/include -c src/test.c -o test2.o $debug_flags -gsplit-dwarf
         expect_equal_object_files reference2.o test2.o
         expect_equal_object_files reference2.dwo test2.dwo
         expect_stat direct_cache_hit 2
@@ -104,7 +118,7 @@ if $RUN_WIN_XFAIL; then
     TEST "-fdebug-prefix-map and -gsplit-dwarf"
 
     cd dir1
-    CCACHE_BASEDIR=$(pwd) $CCACHE_COMPILE -I$(pwd)/include -gsplit-dwarf -fdebug-prefix-map=$(pwd)=. -c $(pwd)/src/test.c -o $(pwd)/test.o
+    CCACHE_BASEDIR=$(pwd) $CCACHE_COMPILE -I$(pwd)/include -g -gsplit-dwarf -fdebug-prefix-map=$(pwd)=. -c $(pwd)/src/test.c -o $(pwd)/test.o
     expect_stat direct_cache_hit 0
     expect_stat preprocessed_cache_hit 0
     expect_stat cache_miss 1
@@ -112,7 +126,7 @@ if $RUN_WIN_XFAIL; then
     expect_objdump_not_contains test.o "$(pwd)" 2>/dev/null
 
     cd ../dir2
-    CCACHE_BASEDIR=$(pwd) $CCACHE_COMPILE -I$(pwd)/include -gsplit-dwarf -fdebug-prefix-map=$(pwd)=. -c $(pwd)/src/test.c -o $(pwd)/test.o
+    CCACHE_BASEDIR=$(pwd) $CCACHE_COMPILE -I$(pwd)/include -g -gsplit-dwarf -fdebug-prefix-map=$(pwd)=. -c $(pwd)/src/test.c -o $(pwd)/test.o
     expect_stat direct_cache_hit 1
     expect_stat preprocessed_cache_hit 0
     expect_stat cache_miss 1
@@ -147,7 +161,7 @@ fi
     # -------------------------------------------------------------------------
     TEST "Object file without dot"
 
-    $CCACHE_COMPILE -gsplit-dwarf -c test.c -o test
+    $CCACHE_COMPILE -g -gsplit-dwarf -c test.c -o test
     expect_stat direct_cache_hit 0
     expect_stat preprocessed_cache_hit 0
     expect_stat cache_miss 1
@@ -155,7 +169,7 @@ fi
 
     rm test.dwo
 
-    $CCACHE_COMPILE -gsplit-dwarf -c test.c -o test
+    $CCACHE_COMPILE -g -gsplit-dwarf -c test.c -o test
     expect_stat direct_cache_hit 1
     expect_stat preprocessed_cache_hit 0
     expect_stat cache_miss 1
@@ -164,7 +178,7 @@ fi
     # -------------------------------------------------------------------------
     TEST "Object file with two dots"
 
-    $CCACHE_COMPILE -gsplit-dwarf -c test.c -o test.x.y
+    $CCACHE_COMPILE -g -gsplit-dwarf -c test.c -o test.x.y
     expect_stat direct_cache_hit 0
     expect_stat preprocessed_cache_hit 0
     expect_stat cache_miss 1
@@ -172,7 +186,7 @@ fi
 
     rm test.x.dwo
 
-    $CCACHE_COMPILE -gsplit-dwarf -c test.c -o test.x.y
+    $CCACHE_COMPILE -g -gsplit-dwarf -c test.c -o test.x.y
     expect_stat direct_cache_hit 1
     expect_stat preprocessed_cache_hit 0
     expect_stat cache_miss 1
