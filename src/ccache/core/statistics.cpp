@@ -255,8 +255,9 @@ const StatisticsField k_statistics_fields[] = {
         "Unsupported environment variable",
         FLAG_UNCACHEABLE),
 
-  // Source file (or an included header) has unsupported encoding. ccache
-  // currently requires UTF-8-encoded source code for MSVC.
+  // Source file (or an included header) has unsupported encoding, or a file
+  // path in the compiler's output is not valid UTF-8. ccache currently
+  // requires UTF-8-encoded source code for MSVC.
   FIELD(unsupported_source_encoding,
         "Unsupported source encoding",
         FLAG_UNCACHEABLE),
