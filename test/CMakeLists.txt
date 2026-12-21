@@ -18,6 +18,7 @@ set_property(
 
 addtest(base)
 addtest(basedir)
+addtest(bullseye)
 addtest(cache_levels)
 addtest(clang_cu)
 addtest(clang_cu_alias)

@@ -2072,6 +2072,40 @@ which increases performance. You can use
 the other wrapper when doing preprocessing (normally by adding `-E`).
 
 
+== BullseyeCoverage
+
+For a fresh C/C++ build, set `CCACHE_BULLSEYE=1` and point `COVFILE` at
+the absolute path of the build's final coverage database. Enable this only
+for the build step, not for configure-time compiler probes. Put Bullseye's
+`covc` on `PATH`. Use a compiler launcher, for example:
+
+----
+COVFILE="$PWD/coverage.cov" CCACHE_BULLSEYE=1 ccache g++ -MD -MF foo.d -c foo.cpp -o foo.o
+----
+
+Ccache runs `covc` on a miss, restoring both `foo.o` and `foo.o.cov` on a
+hit. It uses the instrumented compiler's dependencies, not an independent
+preprocessor run. GCC and Clang compilations without full dependencies
+(`-MD`) still run through Bullseye but bypass caching. The caller's storage,
+read/write policy and namespace are preserved. Use the real compiler or
+Bullseye's compiler symlink, not an intermediate compiler script. Do not
+override the coverage file or conditionally disable instrumentation via
+`covc.cfg` or `COVCOPT` (`--file` or `--if-enabled`).
+
+Start with a fresh build tree and no stale coverage database or fragments.
+Ccache checks that instrumented object compilations produce or restore a
+nonempty fragment, even when bypassing the cache. After the build succeeds,
+collect the `.cov` files next to the objects (typically with the suffix
+`.o.cov` or `.obj.cov` under the build directory). Use `covmerge` to merge
+them and any coverage written directly to `COVFILE`. Translation units
+defining `BullseyeCoverageDisable` are not instrumented and have no fragment.
+
+The opt-in separates instrumented cache entries from ordinary entries. If
+the compiler does not produce the fragment, ccache does not cache the
+result. If a cached result lacks the fragment, ccache recompiles instead of
+accepting an object-only hit.
+
+
 == Caveats
 
 * The direct mode fails to pick up new header files in some rare scenarios. See
