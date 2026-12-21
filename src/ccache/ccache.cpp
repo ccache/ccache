@@ -2845,6 +2845,10 @@ from_cache(Context& ctx, FromCacheCallMode mode, const Hash::Digest& result_key)
     core::ResultRetriever result_retriever(ctx, result_key);
     util::UmaskScope umask_scope(ctx.original_umask);
     deserializer.visit(result_retriever);
+    if (!ctx.args_info.output_pdb.empty()
+        && DirEntry(ctx.args_info.output_pdb).size() == 0) {
+      throw core::Error("Missing or empty MSVC PDB in cached result");
+    }
   } catch (core::ResultRetriever::WriteError& e) {
     LOG("Write error when retrieving result from {}: {}",
         util::format_base16(result_key),
@@ -3197,6 +3201,22 @@ do_cache_compilation(Context& ctx)
       if (getenv(name)) {
         LOG("Unsupported environment variable: {}", name);
         return tl::unexpected(Statistic::unsupported_environment_variable);
+      }
+    }
+  }
+
+  if (processed_args.msvc_pdb_fallback_args) {
+    // Read-only misses and other cache bypasses must use the same /Fd.
+    ctx.orig_args = std::move(*processed_args.msvc_pdb_fallback_args);
+
+    const DirEntry pdb(ctx.args_info.output_pdb);
+    if (DirEntry(ctx.args_info.orig_output_obj).error_number() == ENOENT
+        && pdb.is_regular_file() && !pdb.is_symlink()) {
+      // A clean build may have removed only the object, not its private PDB.
+      if (const auto result = fs::remove(pdb.path()); !result) {
+        LOG("Failed to remove orphaned MSVC PDB {}: {}",
+            pdb.path(),
+            result.error());
       }
     }
   }

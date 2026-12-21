@@ -62,6 +62,55 @@ def test_per_object_pdb_is_restored_and_links(ccache_test, direct):
     assert ccache_test.stats()["total_hit"] == 1
 
 
+@pytest.mark.parametrize("direct", [True, False])
+def test_automatic_pdb_restores_after_clean_and_links(ccache_test, direct):
+    env = ccache_test.env
+    env["CCACHE_MSVC_ZI"] = "1"
+    if not direct:
+        env["CCACHE_NODIRECT"] = "1"
+
+    workdir = ccache_test.workdir
+    (workdir / "test.c").write_text("int main(void) { return 0; }\n")
+    output = workdir / "output dir"
+    output.mkdir()
+    obj = output / "test.obj"
+    pdb = output / "test.obj.pdb"
+    shared_pdb = workdir / "shared.pdb"
+    linker_pdb = output / "test.pdb"
+    shared_pdb.write_bytes(b"shared compiler PDB")
+    linker_pdb.write_bytes(b"linker PDB")
+    (workdir / "compile.rsp").write_text(
+        '/c /Zi "/Fooutput dir/test.obj" /Fdshared.pdb test.c\n'
+    )
+    args = ["@compile.rsp"]
+
+    # An empty read-only cache still runs the compiler with the private /Fd.
+    env["CCACHE_READONLY"] = "1"
+    ccache_test.compile(args)
+    assert pdb.is_file()
+    obj.unlink()
+    del env["CCACHE_READONLY"]
+    ccache_test.reset_stats()
+
+    ccache_test.compile(args)
+    assert ccache_test.stats()["miss"] == 1
+    original_obj = obj.read_bytes()
+    original_pdb = pdb.read_bytes()
+
+    # Ninja clean removes the object, but not the private PDB.
+    obj.unlink()
+    ccache_test.compile(args)
+    stats = ccache_test.stats()
+    assert stats["miss"] == 1
+    assert stats["direct_hit" if direct else "preprocessed_hit"] == 1
+    assert obj.read_bytes() == original_obj
+    assert pdb.read_bytes() == original_pdb
+    assert shared_pdb.read_bytes() == b"shared compiler PDB"
+    assert linker_pdb.read_bytes() == b"linker PDB"
+
+    ccache_test.run(["link", "/DEBUG:FULL", "/WX", "/OUT:test.exe", str(obj)])
+
+
 def test_shared_pdb_bypasses_cache(ccache_test):
     (ccache_test.workdir / "test.c").write_text("int value;\n")
     ccache_test.compile(["/c", "/Zi", "/Fdshared.pdb", "test.c"])
@@ -70,13 +119,17 @@ def test_shared_pdb_bypasses_cache(ccache_test):
     assert ccache_test.stats()["total_hit"] == 0
 
 
-def test_cl_environment_variable_runs_compiler(ccache_test):
+@pytest.mark.parametrize("env_var", ["CL", "_CL_"])
+def test_cl_environment_variable_preserves_shared_pdb(ccache_test, env_var):
     source = ccache_test.workdir / "test.c"
-    source.write_text("int main() {}\n")
-    ccache_test.env["CL"] = "/W4"
+    source.write_text("int main(void) { return 0; }\n")
+    ccache_test.env["CCACHE_MSVC_ZI"] = "1"
+    ccache_test.env[env_var] = "/W4"
 
-    ccache_test.compile(["/c", "test.c"])
+    ccache_test.compile(["/c", "/Zi", "/Fdshared.pdb", "test.c"])
     assert (ccache_test.workdir / "test.obj").exists()
+    assert (ccache_test.workdir / "shared.pdb").exists()
+    assert not (ccache_test.workdir / "test.obj.pdb").exists()
 
 
 def test_define_change_is_miss(ccache_test):

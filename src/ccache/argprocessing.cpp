@@ -103,6 +103,8 @@ public:
   std::string input_charset_option;          // -finput-charset=...
   std::string last_seen_msvc_z_debug_option; // /Z7, /Zi or /ZI
   fs::path msvc_pdb_path;                    // /Fd
+  // Indices of each parsed /Fd in the expanded original and compiler args.
+  std::vector<std::pair<size_t, size_t>> msvc_pdb_arg_indices;
   std::string msvc_assembler_listing_extension;
   fs::path msvc_assembler_listing_path;
 
@@ -181,6 +183,7 @@ public:
       m_extra_args_to_hash,
       m_native_args,
       hash_actual_cwd,
+      std::nullopt,
     };
   }
 
@@ -1208,6 +1211,10 @@ process_option_arg(const Context& ctx,
 
   if (config.is_compiler_group_msvc() && arg.starts_with("-Fd")) {
     state.msvc_pdb_path = arg.substr(3);
+    if (config.compiler_type() == CompilerType::msvc && config.msvc_zi()) {
+      state.msvc_pdb_arg_indices.emplace_back(i,
+                                              state.get_compiler_args().size());
+    }
     state.add_compiler_only_arg_no_hash(args[i]);
     return Statistic::none;
   }
@@ -1963,11 +1970,12 @@ try {
   ArgumentProcessingState state;
 
   std::optional<Statistic> argument_error;
+  util::Args args;
   while (true) {
     // args is a copy of the original arguments given to the compiler but where
     // arguments from @file and similar constructs will be expanded. It's only
     // used as a temporary data structure to loop over.
-    util::Args args = ctx.orig_args;
+    args = ctx.orig_args;
     args_info = {};
     state = {};
     argument_error = std::nullopt;
@@ -2108,16 +2116,21 @@ try {
   args_info.orig_output_obj = args_info.output_obj;
   args_info.output_obj = core::make_relative_path(ctx, args_info.output_obj);
 
-  if (!state.last_seen_msvc_z_debug_option.empty()
-      && state.last_seen_msvc_z_debug_option.ends_with("Zi")) {
+  bool automatic_msvc_pdb = false;
+  if (state.last_seen_msvc_z_debug_option.ends_with("Zi")) {
+    automatic_msvc_pdb = config.compiler_type() == CompilerType::msvc
+                         && config.msvc_zi() && !args_info.seen_double_dash;
     auto pdb_path = state.msvc_pdb_path;
-    if (pdb_path.has_filename() && !pdb_path.has_extension()) {
+    if (automatic_msvc_pdb) {
+      // Reserve foo.obj.pdb; foo.pdb can be a linker or shared compiler PDB.
+      pdb_path = util::add_extension(args_info.orig_output_obj, ".pdb");
+    } else if (pdb_path.has_filename() && !pdb_path.has_extension()) {
       pdb_path += ".pdb";
     }
-    // A cache entry can only restore a PDB owned by this object. Require
-    // /Fd to name the same path as the .obj, with a .pdb extension.
     if (args_info.orig_output_obj.extension() != ".obj"
-        || pdb_path != util::with_extension(args_info.orig_output_obj, ".pdb")
+        || (!automatic_msvc_pdb
+            && pdb_path
+                 != util::with_extension(args_info.orig_output_obj, ".pdb"))
         || (pdb_path.has_root_name() && !pdb_path.is_absolute())
         || state.found_Yc || state.found_Yu || state.found_msvc_minimal_rebuild
         || state.found_syntax_only || state.found_analyze_opt) {
@@ -2498,7 +2511,23 @@ try {
     state.add_compiler_only_arg_no_hash(*state.found_dc_opt);
   }
 
-  return state.to_result();
+  auto result = state.to_result();
+  if (automatic_msvc_pdb) {
+    const auto option = FMT("/Fd{}", args_info.output_pdb);
+    auto& compiler_args = result.compiler_args;
+    if (state.msvc_pdb_arg_indices.empty()) {
+      args.push_back(option);
+      compiler_args.push_back(option);
+    } else {
+      for (const auto& [original_index, compiler_index] :
+           state.msvc_pdb_arg_indices) {
+        args[original_index] = option;
+        compiler_args[compiler_index] = option;
+      }
+    }
+    result.msvc_pdb_fallback_args = std::move(args);
+  }
+  return result;
 } catch (const std::system_error& e) {
   LOG("Failed to process compiler arguments: {}", e.what());
   if (e.code() == std::errc::illegal_byte_sequence) {
