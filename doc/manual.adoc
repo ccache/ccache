@@ -984,6 +984,12 @@ file in `/etc/rsyslog.d`:
     range for a given Windows system codepage which results in an invalid utf-8 sequence.
     The default is true.
 
+[#config_msvc_zi]
+*msvc_zi* (*CCACHE_MSVC_ZI*)::
+
+    Assign a private compiler PDB to eligible MSVC `/Zi` compilations. This
+    option is disabled by default. See <<_msvc_compiler_pdbs,MSVC compiler PDBs>>.
+
 [#config_namespace]
 *namespace* (*CCACHE_NAMESPACE*)::
 
@@ -1995,9 +2001,18 @@ example `/Foobj\foo.obj /Fdobj\foo.pdb`. Ccache stores and restores the object
 and its PDB together. Because the object references the PDB path, cache hits
 require the same working directory and PDB path.
 
-Ccache falls back to the compiler if the PDB already exists, `/Fd` does not
-name a per-object PDB, or the compilation uses precompiled headers or minimal
-rebuild (`/Gm`). Edit and Continue (`/ZI`) is not supported. Use `/Z7` to
+Alternatively, enable <<config_msvc_zi,*msvc_zi*>> to
+let ccache set `/Fd` automatically. Ccache replaces any existing `/Fd` on an
+eligible compilation and reserves `<object>.pdb` (for example, `foo.obj.pdb`)
+for its compiler PDB. It can remove that private PDB if the object is absent
+after a clean without removing a different `/Fd` output.
+An eligible cache miss still uses the private PDB in read-only mode.
+
+Without `msvc_zi`, ccache falls back to the compiler if `/Fd` does not name a
+per-object PDB. In either mode, ccache bypasses caching if the PDB already
+exists when compilation starts, unless it could remove a private PDB as
+described above. Precompiled headers, minimal rebuild (`/Gm`), and Edit and
+Continue (`/ZI`) are not supported. Use `/Z7` to
 cache objects with embedded debug information instead.
 
 
