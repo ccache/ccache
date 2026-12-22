@@ -1472,13 +1472,12 @@ TEST_CASE("MSVC debug information format options")
     CHECK(result.error() == Statistic::unsupported_compiler_option);
   }
 
-  SUBCASE("/Zi with a per-object /Fd")
+  SUBCASE("/Zi with a per-object /Fd but without opt-in")
   {
     ctx.orig_args = Args::from_string("cl.exe /c foo.c /Zi /Fobar.obj /Fdbar");
     const auto result = process_args(ctx);
-    REQUIRE(result);
-    CHECK(ctx.args_info.output_pdb == "bar.pdb");
-    CHECK(result->hash_actual_cwd);
+    REQUIRE_FALSE(result);
+    CHECK(result.error() == Statistic::unsupported_compiler_option);
   }
 
   SUBCASE("/Zi with a shared /Fd")
