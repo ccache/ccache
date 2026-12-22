@@ -1995,26 +1995,19 @@ directory, so ccache hashes all `.ifc` files there.
 
 == MSVC compiler PDBs
 
-To cache compilations with MSVC's `/Zi`, use a separate compiler PDB for each
-object. Specify `/Fd` with the same directory and base name as the `.obj`, for
-example `/Foobj\foo.obj /Fdobj\foo.pdb`. Ccache stores and restores the object
-and its PDB together. Because the object references the PDB path, cache hits
-require the same working directory and PDB path.
+By default, ccache passes MSVC `/Zi` compilations through to the compiler
+without caching them. Enable <<config_msvc_zi,*msvc_zi*>> to cache eligible
+compilations. Ccache sets `/Fd` to `<object>.pdb` (for example, `foo.obj.pdb`)
+and warns if this changes a supplied `/Fd` path. It stores and restores the
+object and its PDB together. Because the object references the PDB path,
+cache hits require the same working directory and PDB path.
 
-Alternatively, enable <<config_msvc_zi,*msvc_zi*>> to
-let ccache set `/Fd` automatically. Ccache replaces any existing `/Fd` on an
-eligible compilation and reserves `<object>.pdb` (for example, `foo.obj.pdb`)
-for its compiler PDB. Ccache warns if this changes a supplied `/Fd` path.
-After a clean, ccache can remove the private PDB if the object is absent
-without removing a different `/Fd` output.
-An eligible cache miss still uses the private PDB in read-only mode.
-
-Without `msvc_zi`, ccache falls back to the compiler if `/Fd` does not name a
-per-object PDB. In either mode, ccache bypasses caching if the PDB already
-exists when compilation starts, unless it could remove a private PDB as
-described above. Precompiled headers, minimal rebuild (`/Gm`), and Edit and
-Continue (`/ZI`) are not supported. Use `/Z7` to
-cache objects with embedded debug information instead.
+If the private PDB exists when compilation starts, ccache bypasses caching
+unless the object is absent and ccache can remove the private PDB. It does not
+remove a different `/Fd` output. An eligible cache miss still uses the private
+PDB in read-only mode. Precompiled headers, minimal rebuild (`/Gm`), and Edit
+and Continue (`/ZI`) are not supported. Use `/Z7` to cache objects with
+embedded debug information instead.
 
 
 == Sharing a local cache

@@ -25,6 +25,7 @@ def test_basic_compilation(ccache_test):
 
 @pytest.mark.parametrize("direct", [True, False])
 def test_per_object_pdb_is_restored_and_links(ccache_test, direct):
+    ccache_test.env["CCACHE_MSVC_ZI"] = "1"
     if not direct:
         ccache_test.env["CCACHE_NODIRECT"] = "1"
 
@@ -32,8 +33,10 @@ def test_per_object_pdb_is_restored_and_links(ccache_test, direct):
     output = ccache_test.workdir / "output dir"
     output.mkdir()
     obj = output / "test.obj"
-    pdb = output / "test.pdb"
-    args = ["/c", "/Zi", "/Fooutput dir/test.obj", "/Fdoutput dir/test.pdb", "test.c"]
+    pdb = output / "test.obj.pdb"
+    args = [
+        "/c", "/Zi", "/Fooutput dir/test.obj", "/Fdoutput dir/test.obj.pdb", "test.c"
+    ]
 
     ccache_test.compile(args)
     assert ccache_test.stats()["miss"] == 1
@@ -57,7 +60,7 @@ def test_per_object_pdb_is_restored_and_links(ccache_test, direct):
     ccache_test.run(["link", "/DEBUG:FULL", "/WX", "/OUT:test.exe", str(obj)])
     assert (ccache_test.workdir / "test.pdb").exists()
 
-    ccache_test.compile(["/c", "/Zi", "/Foother.obj", "/Fdother.pdb", "test.c"])
+    ccache_test.compile(["/c", "/Zi", "/Foother.obj", "/Fdother.obj.pdb", "test.c"])
     assert ccache_test.stats()["miss"] == 2
     assert ccache_test.stats()["total_hit"] == 1
 
@@ -135,10 +138,17 @@ def test_automatic_pdb_warns_only_when_overriding_fd(ccache_test, explicit_pdb, 
     assert ccache_test.stats()["total_hit"] == 1
 
 
-def test_shared_pdb_bypasses_cache(ccache_test):
-    (ccache_test.workdir / "test.c").write_text("int value;\n")
-    ccache_test.compile(["/c", "/Zi", "/Fdshared.pdb", "test.c"])
-    assert (ccache_test.workdir / "shared.pdb").exists()
+@pytest.mark.parametrize("explicit_pdb", ["shared.pdb", "test.pdb", "test.obj.pdb"])
+def test_zi_bypasses_cache_without_opt_in(ccache_test, explicit_pdb):
+    workdir = ccache_test.workdir
+    (workdir / "test.c").write_text("int value;\n")
+    args = ["/c", "/Zi", "/Fotest.obj", f"/Fd{explicit_pdb}", "test.c"]
+    for _ in range(2):
+        result = ccache_test.compile(args)
+        assert "ccache: warning:" not in result.stderr
+        (workdir / "test.obj").unlink()
+        (workdir / explicit_pdb).unlink()
+
     assert ccache_test.stats()["miss"] == 0
     assert ccache_test.stats()["total_hit"] == 0
 

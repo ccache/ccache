@@ -1211,8 +1211,8 @@ process_option_arg(const Context& ctx,
   }
 
   if (config.is_compiler_group_msvc() && arg.starts_with("-Fd")) {
-    state.msvc_pdb_path = arg.substr(3);
     if (config.compiler_type() == CompilerType::msvc && config.msvc_zi()) {
+      state.msvc_pdb_path = arg.substr(3);
       state.msvc_pdb_arg_indices.emplace_back(i,
                                               state.get_compiler_args().size());
     }
@@ -2117,21 +2117,16 @@ try {
   args_info.orig_output_obj = args_info.output_obj;
   args_info.output_obj = core::make_relative_path(ctx, args_info.output_obj);
 
-  bool automatic_msvc_pdb = false;
   if (state.last_seen_msvc_z_debug_option.ends_with("Zi")) {
-    automatic_msvc_pdb = config.compiler_type() == CompilerType::msvc
-                         && config.msvc_zi() && !args_info.seen_double_dash;
-    auto pdb_path = state.msvc_pdb_path;
-    if (automatic_msvc_pdb) {
-      // Reserve foo.obj.pdb; foo.pdb can be a linker or shared compiler PDB.
-      pdb_path = util::add_extension(args_info.orig_output_obj, ".pdb");
-    } else if (pdb_path.has_filename() && !pdb_path.has_extension()) {
-      pdb_path += ".pdb";
+    if (!config.msvc_zi() || config.compiler_type() != CompilerType::msvc
+        || args_info.seen_double_dash) {
+      LOG("Compiler option {} is unsupported",
+          state.last_seen_msvc_z_debug_option);
+      return tl::unexpected(Statistic::unsupported_compiler_option);
     }
+    // Reserve foo.obj.pdb; foo.pdb can be a linker or shared compiler PDB.
+    auto pdb_path = util::add_extension(args_info.orig_output_obj, ".pdb");
     if (args_info.orig_output_obj.extension() != ".obj"
-        || (!automatic_msvc_pdb
-            && pdb_path
-                 != util::with_extension(args_info.orig_output_obj, ".pdb"))
         || (pdb_path.has_root_name() && !pdb_path.is_absolute())
         || state.found_Yc || state.found_Yu || state.found_msvc_minimal_rebuild
         || state.found_syntax_only || state.found_analyze_opt) {
@@ -2513,7 +2508,7 @@ try {
   }
 
   auto result = state.to_result();
-  if (automatic_msvc_pdb) {
+  if (!args_info.output_pdb.empty()) {
     const auto option = FMT("/Fd{}", args_info.output_pdb);
     auto& compiler_args = result.compiler_args;
     if (state.msvc_pdb_arg_indices.empty()) {
