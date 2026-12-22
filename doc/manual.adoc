@@ -2004,8 +2004,9 @@ require the same working directory and PDB path.
 Alternatively, enable <<config_msvc_zi,*msvc_zi*>> to
 let ccache set `/Fd` automatically. Ccache replaces any existing `/Fd` on an
 eligible compilation and reserves `<object>.pdb` (for example, `foo.obj.pdb`)
-for its compiler PDB. It can remove that private PDB if the object is absent
-after a clean without removing a different `/Fd` output.
+for its compiler PDB. Ccache warns if this changes a supplied `/Fd` path.
+After a clean, ccache can remove the private PDB if the object is absent
+without removing a different `/Fd` output.
 An eligible cache miss still uses the private PDB in read-only mode.
 
 Without `msvc_zi`, ccache falls back to the compiler if `/Fd` does not name a

@@ -111,6 +111,30 @@ def test_automatic_pdb_restores_after_clean_and_links(ccache_test, direct):
     ccache_test.run(["link", "/DEBUG:FULL", "/WX", "/OUT:test.exe", str(obj)])
 
 
+@pytest.mark.parametrize(
+    ("explicit_pdb", "warns"),
+    [(None, False), ("test.obj.pdb", False), ("shared.pdb", True)],
+)
+def test_automatic_pdb_warns_only_when_overriding_fd(ccache_test, explicit_pdb, warns):
+    ccache_test.env["CCACHE_MSVC_ZI"] = "1"
+    workdir = ccache_test.workdir
+    (workdir / "test.c").write_text("int value;\n")
+    args = ["/c", "/Zi", "/Fotest.obj", "test.c"]
+    if explicit_pdb is not None:
+        args.append(f"/Fd{explicit_pdb}")
+
+    warning = "ccache: warning: overriding MSVC /Fd path"
+    for _ in range(2):
+        result = ccache_test.compile(args)
+        assert result.stderr.count(warning) == int(warns)
+        if warns:
+            assert f'{warning} "shared.pdb" with "test.obj.pdb"' in result.stderr
+        assert (workdir / "test.obj.pdb").is_file()
+        (workdir / "test.obj").unlink()
+
+    assert ccache_test.stats()["total_hit"] == 1
+
+
 def test_shared_pdb_bypasses_cache(ccache_test):
     (ccache_test.workdir / "test.c").write_text("int value;\n")
     ccache_test.compile(["/c", "/Zi", "/Fdshared.pdb", "test.c"])
