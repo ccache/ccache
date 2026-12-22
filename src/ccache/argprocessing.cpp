@@ -42,6 +42,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <iterator>
@@ -2519,6 +2520,12 @@ try {
       args.push_back(option);
       compiler_args.push_back(option);
     } else {
+      if (state.msvc_pdb_path != args_info.output_pdb) {
+        PRINT(stderr,
+              "ccache: warning: overriding MSVC /Fd path \"{}\" with \"{}\"\n",
+              util::pstr(state.msvc_pdb_path).str(),
+              util::pstr(args_info.output_pdb).str());
+      }
       for (const auto& [original_index, compiler_index] :
            state.msvc_pdb_arg_indices) {
         args[original_index] = option;
