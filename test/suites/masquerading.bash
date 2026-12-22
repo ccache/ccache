@@ -75,13 +75,16 @@ if ! $HOST_OS_WINDOWS && ! $HOST_OS_CYGWIN; then
     if [ "$(uname -s)" = Darwin ] || [ -e /proc/self/exe ]; then
         TEST "Masquerading via hard links, ccache as launcher"
 
+        # The original executable may be on another filesystem or owned by
+        # another user.
+        cp "$CCACHE" ccache
         mkdir alias
-        ln "$CCACHE" "$COMPILER_BIN"
-        ln "$CCACHE" "alias/$COMPILER_BIN"
+        ln ccache "$COMPILER_BIN"
+        ln ccache "alias/$COMPILER_BIN"
         $COMPILER -c -o reference_test1.o test1.c
 
         PATH="${PWD}/alias:${PATH}" \
-            $CCACHE "$PWD/$COMPILER_BIN" $COMPILER_ARGS -c test1.c
+            ./ccache "$PWD/$COMPILER_BIN" $COMPILER_ARGS -c test1.c
         expect_content_pattern "$CCACHE_LOGFILE" "!*Compiler: */alias/$COMPILER_BIN"*
         expect_stat preprocessed_cache_hit 0
         expect_stat cache_miss 1
@@ -89,7 +92,7 @@ if ! $HOST_OS_WINDOWS && ! $HOST_OS_CYGWIN; then
         expect_equal_object_files reference_test1.o test1.o
 
         PATH="${PWD}/alias:${PATH}" \
-            $CCACHE "$PWD/$COMPILER_BIN" $COMPILER_ARGS -c test1.c
+            ./ccache "$PWD/$COMPILER_BIN" $COMPILER_ARGS -c test1.c
         expect_stat preprocessed_cache_hit 1
         expect_stat cache_miss 1
         expect_stat files_in_cache 1
