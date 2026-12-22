@@ -4,8 +4,7 @@ if(CMAKE_BUILD_TYPE OR CMAKE_CONFIGURATION_TYPES)
   return()
 endif()
 
-# Default to Release for end user builds (from source archive) and Debug for
-# development builds (in a Git repository).
+# Default to Debug in developer mode and Release otherwise.
 if(CCACHE_DEV_MODE)
   set(
     CMAKE_BUILD_TYPE "Debug"
