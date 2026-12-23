@@ -491,7 +491,7 @@ TEST_CASE("Args range-based for")
   SUBCASE("mutation via iterator")
   {
     for (auto& arg : args) {
-      arg = "x";
+      arg = std::string("x");
     }
     CHECK(args == Args{"x", "x", "x"});
   }

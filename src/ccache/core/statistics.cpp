@@ -575,7 +575,10 @@ Statistics::format_machine_readable(const Config& config,
 
   switch (format) {
   case StatisticsFormat::Json:
-    result = "{";
+    // operator+= instead of operator= avoids a -Wrestrict false positive
+    // in GCC 12 at -O3.
+    result.clear();
+    result += "{";
     for (const auto& [id, value] : fields) {
       result.append(FMT("\n  \"{}\": {},", id, value));
     }
