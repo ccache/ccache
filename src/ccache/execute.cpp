@@ -274,8 +274,8 @@ execute(Context& ctx,
 
 #else
 
-// Execute a compiler backend, capturing all output to the given paths the full
-// path to the compiler to run is in argv[0].
+// Execute a compiler backend. Use the parent's streams if no output
+// descriptors are provided. The full compiler path is in argv[0].
 int
 execute(Context& ctx,
         const char* const* argv,
@@ -300,10 +300,14 @@ execute(Context& ctx,
   posix_spawn_file_actions_t fa;
 
   CHECK_LIB_CALL(posix_spawn_file_actions_init, &fa);
-  CHECK_LIB_CALL(posix_spawn_file_actions_adddup2, &fa, *out, STDOUT_FILENO);
-  CHECK_LIB_CALL(posix_spawn_file_actions_addclose, &fa, *out);
-  CHECK_LIB_CALL(posix_spawn_file_actions_adddup2, &fa, *err, STDERR_FILENO);
-  CHECK_LIB_CALL(posix_spawn_file_actions_addclose, &fa, *err);
+  if (out) {
+    CHECK_LIB_CALL(posix_spawn_file_actions_adddup2, &fa, *out, STDOUT_FILENO);
+    CHECK_LIB_CALL(posix_spawn_file_actions_addclose, &fa, *out);
+  }
+  if (err) {
+    CHECK_LIB_CALL(posix_spawn_file_actions_adddup2, &fa, *err, STDERR_FILENO);
+    CHECK_LIB_CALL(posix_spawn_file_actions_addclose, &fa, *err);
+  }
 
   posix_spawnattr_t attr;
   CHECK_LIB_CALL(posix_spawnattr_init, &attr);
