@@ -98,6 +98,12 @@ public:
   bool rewrite_FI_args = false;
   bool output_sarif_is_directory = false;
 
+  // <arg> of clang-cl /clang:<arg> options in command line order.
+  util::Args clang_cl_forwarded_args;
+  // Set to "-clang:" only while clang_cl_forwarded_args are processed. The
+  // add_*_arg methods prepend it to the arguments they add.
+  std::string_view arg_prefix;
+
   std::string explicit_language;             // As specified with -x.
   std::string input_charset_option;          // -finput-charset=...
   std::string last_seen_msvc_z_debug_option; // /Z7, /Zi or /ZI
@@ -125,37 +131,37 @@ public:
   void
   add_common_arg(T&& arg)
   {
-    m_preprocessor_args.push_back(std::forward<T>(arg));
-    m_compiler_args.push_back(std::forward<T>(arg));
+    push_back(m_preprocessor_args, arg);
+    push_back(m_compiler_args, std::forward<T>(arg));
   }
 
   template<typename T>
   void
   add_compiler_only_arg(T&& arg)
   {
-    m_compiler_args.push_back(std::forward<T>(arg));
-    m_extra_args_to_hash.push_back(std::forward<T>(arg));
+    push_back(m_compiler_args, arg);
+    push_back(m_extra_args_to_hash, std::forward<T>(arg));
   }
 
   template<typename T>
   void
   add_compiler_only_arg_no_hash(T&& arg)
   {
-    m_compiler_args.push_back(std::forward<T>(arg));
+    push_back(m_compiler_args, std::forward<T>(arg));
   }
 
   template<typename T>
   void
   add_extra_args_to_hash(T&& args)
   {
-    m_extra_args_to_hash.push_back(std::forward<T>(args));
+    push_back(m_extra_args_to_hash, std::forward<T>(args));
   }
 
   template<typename T>
   void
   add_native_arg(T&& arg)
   {
-    m_native_args.push_back(std::forward<T>(arg));
+    push_back(m_native_args, std::forward<T>(arg));
   }
 
   util::Args&
@@ -183,6 +189,16 @@ public:
   }
 
 private:
+  template<typename T>
+  void
+  push_back(util::Args& args, T&& arg)
+  {
+    args.push_back(std::forward<T>(arg));
+    if (!arg_prefix.empty()) {
+      args[args.size() - 1].insert(0, arg_prefix);
+    }
+  }
+
   util::Args m_preprocessor_args;
   util::Args m_compiler_args;
   util::Args m_extra_args_to_hash;
@@ -724,11 +740,9 @@ process_option_arg(const Context& ctx,
 
   if (ctx.config.compiler_type() == CompilerType::clang_cl
       && arg.starts_with("-clang:")) {
-    // clang-cl's /clang:<arg> option forwards any arg to the clang driver.
-    // Also, they are treated as if they were passed at the end of the command
-    // line. Too hard for now.
-    LOG("Compiler option {} is unsupported", args[i]);
-    return Statistic::unsupported_compiler_option;
+    // Processed last, see process_clang_cl_forwarded_args.
+    state.clang_cl_forwarded_args.push_back(arg.substr(7));
+    return Statistic::none;
   }
 
   if (arg == "-ivfsoverlay"
@@ -1564,7 +1578,7 @@ process_option_arg(const Context& ctx,
 
   // Input charset needs to be handled specially.
   if (arg.starts_with("-finput-charset=")) {
-    state.input_charset_option = args[i];
+    state.input_charset_option = FMT("{}{}", state.arg_prefix, args[i]);
     return Statistic::none;
   }
 
@@ -1931,6 +1945,40 @@ process_arg(const Context& ctx,
   return Statistic::none;
 }
 
+// clang-cl passes the <arg>s of all /clang:<arg> options to the clang driver as
+// one list after all other options, so an option's separate value is the next
+// /clang:<arg>. Process them last as clang options and prefix everything added
+// to the command lines with "-clang:".
+Statistic
+process_clang_cl_forwarded_args(Context& ctx,
+                                ArgsInfo& args_info,
+                                ArgumentProcessingState& state)
+{
+  util::Args args = state.clang_cl_forwarded_args;
+  auto error = Statistic::none;
+  ctx.config.set_compiler_type(CompilerType::clang);
+  state.arg_prefix = "-clang:";
+  for (size_t i = 0; i < args.size() && error == Statistic::none; ++i) {
+    const auto statistic =
+      process_option_arg(ctx, args_info, ctx.config, args, i, state);
+    if (!statistic) {
+      // Like process_arg: a value that isn't a file is assumed to be an option,
+      // while another input file is unsupported.
+      if (DirEntry(args[i]).is_regular_file()) {
+        LOG("Input file -clang:{} is unsupported", args[i]);
+        error = Statistic::unsupported_compiler_option;
+      } else {
+        state.add_common_arg(args[i]);
+      }
+    } else {
+      error = *statistic;
+    }
+  }
+  state.arg_prefix = {};
+  ctx.config.set_compiler_type(CompilerType::clang_cl);
+  return error;
+}
+
 const char*
 get_default_object_file_extension(const Config& config)
 {
@@ -1981,6 +2029,14 @@ try {
 
     if (!restart) {
       break;
+    }
+  }
+
+  if (!argument_error && !state.clang_cl_forwarded_args.empty()) {
+    const auto statistic =
+      process_clang_cl_forwarded_args(ctx, args_info, state);
+    if (statistic != Statistic::none) {
+      argument_error = statistic;
     }
   }
 
