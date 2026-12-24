@@ -1101,6 +1101,12 @@ write_result(Context& ctx,
   if (!stdout_data.empty()) {
     serializer.add_data(core::result::FileType::stdout_output, stdout_data);
   }
+  if (!ctx.args_info.output_pdb.empty()
+      && !serializer.add_file(core::result::FileType::msvc_pdb,
+                              ctx.args_info.output_pdb)) {
+    LOG("Compiler PDB {} missing", ctx.args_info.output_pdb);
+    return tl::unexpected(Statistic::compiler_produced_no_output);
+  }
   if (ctx.args_info.expect_output_obj
       && !serializer.add_file(core::result::FileType::object,
                               ctx.args_info.output_obj)) {
@@ -1924,6 +1930,11 @@ hash_common_info(const Context& ctx, const util::Args& args, Hash& hash)
     LOG("Hashing object filename due to -gsplit-dwarf");
     hash.hash_delimiter("object file");
     hash.hash(util::pstr(ctx.args_info.output_obj.filename()));
+  }
+
+  if (!ctx.args_info.output_pdb.empty()) {
+    hash.hash_delimiter("compiler PDB path");
+    hash.hash(ctx.args_info.output_pdb);
   }
 
   if (ctx.args_info.profile_arcs) {
@@ -2834,6 +2845,10 @@ from_cache(Context& ctx, FromCacheCallMode mode, const Hash::Digest& result_key)
     core::ResultRetriever result_retriever(ctx, result_key);
     util::UmaskScope umask_scope(ctx.original_umask);
     deserializer.visit(result_retriever);
+    if (!ctx.args_info.output_pdb.empty()
+        && DirEntry(ctx.args_info.output_pdb).size() == 0) {
+      throw core::Error("Missing or empty MSVC PDB in cached result");
+    }
   } catch (core::ResultRetriever::WriteError& e) {
     LOG("Write error when retrieving result from {}: {}",
         util::format_base16(result_key),
@@ -3188,6 +3203,31 @@ do_cache_compilation(Context& ctx)
         return tl::unexpected(Statistic::unsupported_environment_variable);
       }
     }
+  }
+
+  if (processed_args.msvc_pdb_fallback_args) {
+    // Read-only misses and other cache bypasses must use the same /Fd.
+    ctx.orig_args = std::move(*processed_args.msvc_pdb_fallback_args);
+
+    const DirEntry pdb(ctx.args_info.output_pdb);
+    if (DirEntry(ctx.args_info.orig_output_obj).error_number() == ENOENT
+        && pdb.is_regular_file() && !pdb.is_symlink()) {
+      // A clean build may have removed only the object, not its private PDB.
+      if (const auto result = fs::remove(pdb.path()); !result) {
+        LOG("Failed to remove orphaned MSVC PDB {}: {}",
+            pdb.path(),
+            result.error());
+      }
+    }
+  }
+
+  // MSVC can update a PDB in place. Don't cache that update or replace a PDB
+  // that another compilation might already be using.
+  if (!ctx.args_info.output_pdb.empty()
+      && DirEntry(ctx.args_info.output_pdb).error_number() != ENOENT) {
+    LOG("Not caching compilation unless PDB {} is absent",
+        ctx.args_info.output_pdb);
+    return tl::unexpected(Statistic::unsupported_compiler_option);
   }
 
   if (ctx.config.depend_mode()

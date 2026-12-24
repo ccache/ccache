@@ -135,6 +135,7 @@ enum class ConfigItem : uint8_t {
   max_size,
   msvc_dep_prefix,
   msvc_utf8,
+  msvc_zi,
   namespace_,
   path,
   pch_external_checksum,
@@ -204,6 +205,7 @@ const std::unordered_map<std::string_view, ConfigKeyTableEntry>
     {"max_size",                   {C::max_size,                   DCP::reject}},
     {"msvc_dep_prefix",            {C::msvc_dep_prefix,            DCP::allow}},
     {"msvc_utf8",                  {C::msvc_utf8,                  DCP::allow}},
+    {"msvc_zi",                    {C::msvc_zi,                    DCP::allow}},
     {"namespace",                  {C::namespace_,                 DCP::allow}},
     {"path",                       {C::path,                       DCP::unsafe}},
     {"pch_external_checksum",      {C::pch_external_checksum,      DCP::allow}},
@@ -259,6 +261,7 @@ const std::unordered_map<std::string_view, std::string_view>
     {"MAXSIZE",              "max_size"                  },
     {"MSVC_DEP_PREFIX",      "msvc_dep_prefix"           },
     {"MSVC_UTF8",            "msvc_utf8"                 },
+    {"MSVC_ZI",              "msvc_zi"                   },
     {"NAMESPACE",            "namespace"                 },
     {"PATH",                 "path"                      },
     {"PCH_EXTSUM",           "pch_external_checksum"     },
@@ -1107,6 +1110,9 @@ Config::get_string_value(const std::string& key) const
   case ConfigItem::msvc_utf8:
     return format_bool(m_msvc_utf8);
 
+  case ConfigItem::msvc_zi:
+    return format_bool(m_msvc_zi);
+
   case ConfigItem::namespace_:
     return m_namespace;
 
@@ -1398,6 +1404,10 @@ Config::set_item(const std::string_view& key,
 
   case ConfigItem::msvc_utf8:
     m_msvc_utf8 = parse_bool(value, env_var_key, negate);
+    break;
+
+  case ConfigItem::msvc_zi:
+    m_msvc_zi = parse_bool(value, env_var_key, negate);
     break;
 
   case ConfigItem::namespace_:

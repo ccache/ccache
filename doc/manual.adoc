@@ -984,6 +984,12 @@ file in `/etc/rsyslog.d`:
     range for a given Windows system codepage which results in an invalid utf-8 sequence.
     The default is true.
 
+[#config_msvc_zi]
+*msvc_zi* (*CCACHE_MSVC_ZI*)::
+
+    Assign a private compiler PDB to eligible MSVC `/Zi` compilations. This
+    option is disabled by default. See <<_msvc_compiler_pdbs,MSVC compiler PDBs>>.
+
 [#config_namespace]
 *namespace* (*CCACHE_NAMESPACE*)::
 
@@ -1985,6 +1991,23 @@ as `/interface`, `/ifcOutput`, `/reference` and `/headerUnit`) are counted as
 "`Unsupported compiler option`".
 Without `/reference`, MSVC resolves an import to an IFC file in the current
 directory, so ccache hashes all `.ifc` files there.
+
+
+== MSVC compiler PDBs
+
+By default, ccache passes MSVC `/Zi` compilations through to the compiler
+without caching them. Enable <<config_msvc_zi,*msvc_zi*>> to cache eligible
+compilations. Ccache sets `/Fd` to `<object>.pdb` (for example, `foo.obj.pdb`)
+and warns if this changes a supplied `/Fd` path. It stores and restores the
+object and its PDB together. Because the object references the PDB path,
+cache hits require the same working directory and PDB path.
+
+If the private PDB exists when compilation starts, ccache bypasses caching
+unless the object is absent and ccache can remove the private PDB. It does not
+remove a different `/Fd` output. An eligible cache miss still uses the private
+PDB in read-only mode. Precompiled headers, minimal rebuild (`/Gm`), and Edit
+and Continue (`/ZI`) are not supported. Use `/Z7` to cache objects with
+embedded debug information instead.
 
 
 == Sharing a local cache

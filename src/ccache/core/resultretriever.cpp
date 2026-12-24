@@ -226,6 +226,9 @@ ResultRetriever::get_dest_path(FileType file_type) const
 
   case FileType::sarif:
     return m_ctx.args_info.output_sarif;
+
+  case FileType::msvc_pdb:
+    return m_ctx.args_info.output_pdb;
   }
 
   return {};

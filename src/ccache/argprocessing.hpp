@@ -24,6 +24,7 @@
 #include <tl/expected.hpp>
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -47,6 +48,9 @@ struct ProcessArgsResult
 
   // Whether to include the actual CWD in the input hash.
   bool hash_actual_cwd = false;
+
+  // Original command with the automatic MSVC /Fd applied, if requested.
+  std::optional<util::Args> msvc_pdb_fallback_args;
 };
 
 tl::expected<ProcessArgsResult, core::Statistic> process_args(Context& ctx);

@@ -42,6 +42,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <iterator>
@@ -95,12 +96,16 @@ public:
   bool found_Wa_a_opt = false;
   bool found_msvc_assembler_listing_opt = false;
   bool msvc_assembler_listing_path_is_directory = false;
+  bool found_msvc_minimal_rebuild = false;
   bool rewrite_FI_args = false;
   bool output_sarif_is_directory = false;
 
   std::string explicit_language;             // As specified with -x.
   std::string input_charset_option;          // -finput-charset=...
   std::string last_seen_msvc_z_debug_option; // /Z7, /Zi or /ZI
+  fs::path msvc_pdb_path;                    // /Fd
+  // Indices of each parsed /Fd in the expanded original and compiler args.
+  std::vector<std::pair<size_t, size_t>> msvc_pdb_arg_indices;
   std::string msvc_assembler_listing_extension;
   fs::path msvc_assembler_listing_path;
 
@@ -179,6 +184,7 @@ public:
       m_extra_args_to_hash,
       m_native_args,
       hash_actual_cwd,
+      std::nullopt,
     };
   }
 
@@ -1205,8 +1211,17 @@ process_option_arg(const Context& ctx,
   }
 
   if (config.is_compiler_group_msvc() && arg.starts_with("-Fd")) {
+    if (config.compiler_type() == CompilerType::msvc && config.msvc_zi()) {
+      state.msvc_pdb_path = arg.substr(3);
+      state.msvc_pdb_arg_indices.emplace_back(i,
+                                              state.get_compiler_args().size());
+    }
     state.add_compiler_only_arg_no_hash(args[i]);
     return Statistic::none;
+  }
+
+  if (config.is_compiler_group_msvc() && arg == "-Gm") {
+    state.found_msvc_minimal_rebuild = true;
   }
 
   if (config.is_compiler_group_msvc()
@@ -1956,11 +1971,12 @@ try {
   ArgumentProcessingState state;
 
   std::optional<Statistic> argument_error;
+  util::Args args;
   while (true) {
     // args is a copy of the original arguments given to the compiler but where
     // arguments from @file and similar constructs will be expanded. It's only
     // used as a temporary data structure to loop over.
-    util::Args args = ctx.orig_args;
+    args = ctx.orig_args;
     args_info = {};
     state = {};
     argument_error = std::nullopt;
@@ -2027,8 +2043,8 @@ try {
   }
 
   if (!state.last_seen_msvc_z_debug_option.empty()
-      && state.last_seen_msvc_z_debug_option.substr(2) != "7") {
-    // /Zi and /ZI are unsupported, but /Z7 is fine.
+      && state.last_seen_msvc_z_debug_option.ends_with("ZI")) {
+    // Edit and Continue is not supported.
     LOG("Compiler option {} is unsupported",
         state.last_seen_msvc_z_debug_option);
     return tl::unexpected(Statistic::unsupported_compiler_option);
@@ -2100,6 +2116,27 @@ try {
 
   args_info.orig_output_obj = args_info.output_obj;
   args_info.output_obj = core::make_relative_path(ctx, args_info.output_obj);
+
+  if (state.last_seen_msvc_z_debug_option.ends_with("Zi")) {
+    if (!config.msvc_zi() || config.compiler_type() != CompilerType::msvc
+        || args_info.seen_double_dash) {
+      LOG("Compiler option {} is unsupported",
+          state.last_seen_msvc_z_debug_option);
+      return tl::unexpected(Statistic::unsupported_compiler_option);
+    }
+    // Reserve foo.obj.pdb; foo.pdb can be a linker or shared compiler PDB.
+    auto pdb_path = util::add_extension(args_info.orig_output_obj, ".pdb");
+    if (args_info.orig_output_obj.extension() != ".obj"
+        || (pdb_path.has_root_name() && !pdb_path.is_absolute())
+        || state.found_Yc || state.found_Yu || state.found_msvc_minimal_rebuild
+        || state.found_syntax_only || state.found_analyze_opt) {
+      LOG("Unsupported MSVC /Zi compilation: expected a per-object PDB");
+      return tl::unexpected(Statistic::unsupported_compiler_option);
+    }
+    args_info.output_pdb = std::move(pdb_path);
+    // The object can embed the absolute PDB path.
+    state.hash_actual_cwd = true;
+  }
 
   if (state.found_msvc_assembler_listing_opt) {
     args_info.output_al = state.msvc_assembler_listing_path;
@@ -2470,7 +2507,29 @@ try {
     state.add_compiler_only_arg_no_hash(*state.found_dc_opt);
   }
 
-  return state.to_result();
+  auto result = state.to_result();
+  if (!args_info.output_pdb.empty()) {
+    const auto option = FMT("/Fd{}", args_info.output_pdb);
+    auto& compiler_args = result.compiler_args;
+    if (state.msvc_pdb_arg_indices.empty()) {
+      args.push_back(option);
+      compiler_args.push_back(option);
+    } else {
+      if (state.msvc_pdb_path != args_info.output_pdb) {
+        PRINT(stderr,
+              "ccache: warning: overriding MSVC /Fd path \"{}\" with \"{}\"\n",
+              util::pstr(state.msvc_pdb_path).str(),
+              util::pstr(args_info.output_pdb).str());
+      }
+      for (const auto& [original_index, compiler_index] :
+           state.msvc_pdb_arg_indices) {
+        args[original_index] = option;
+        compiler_args[compiler_index] = option;
+      }
+    }
+    result.msvc_pdb_fallback_args = std::move(args);
+  }
+  return result;
 } catch (const std::system_error& e) {
   LOG("Failed to process compiler arguments: {}", e.what());
   if (e.code() == std::errc::illegal_byte_sequence) {
