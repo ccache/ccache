@@ -19,6 +19,6 @@ single logical change".
 
 - [ ] I have read and understood CONTRIBUTING.md
 - [ ] I understand and take responsibility for the code I submit
-- [ ] I have thoroughly reviewed the code and tested the result myself
+- [ ] I have thoroughly reviewed the change myself, tested it where practical and described any testing gaps
 - [ ] I have completed the AI use disclosure below
   - AI used for non-trivial code generation (yes/no): 

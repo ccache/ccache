@@ -97,6 +97,19 @@ Here is a summary of types used for ccache:
 | **style**    | A change of code style.                                                                                  |
 | **test**     | An addition or modification of tests or test framework.                                                  |
 
+## Building for development
+
+Developer mode defaults to a Debug build and treats compiler warnings as errors.
+
+```sh
+cmake -S . -B build -G Ninja -D CCACHE_DEV_MODE=ON
+ninja -C build
+(cd build && ctest --output-on-failure)
+```
+
+Add `-D CMAKE_BUILD_TYPE=CI` when configuring to use the same optimized build
+type with assertions enabled as the Linux CI jobs.
+
 ## Code style
 
 Source code formatting is defined by `.clang-format` in the root directory. The

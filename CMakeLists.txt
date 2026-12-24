@@ -41,7 +41,7 @@ endif()
 include(CcacheVersion)
 
 if(NOT DEFINED CCACHE_DEV_MODE)
-  if("${CCACHE_VERSION_ORIGIN}" STREQUAL git OR DEFINED ENV{CI})
+  if(DEFINED ENV{CI})
     set(CCACHE_DEV_MODE ON)
   else()
     set(CCACHE_DEV_MODE OFF)
