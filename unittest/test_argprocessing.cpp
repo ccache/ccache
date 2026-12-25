@@ -1533,6 +1533,23 @@ TEST_CASE("Supports -Xarch_host without other -Xarch_*")
         == "clang -Xarch_host -foo -Xarch_host -bar -c");
 }
 
+TEST_CASE("Passes -Xarch_<arch> options on when no -arch is given")
+{
+  TestContext test_context;
+  Context ctx;
+  ctx.orig_args =
+    Args::from_string("clang -Xarch_x86_64 -maes -c foo.c -Xarch_arm64 -foo");
+  REQUIRE(util::write_file("foo.c", ""));
+
+  const auto result = process_args(ctx);
+
+  REQUIRE(result);
+  CHECK(result->preprocessor_args.to_string()
+        == "clang -Xarch_arm64 -foo -Xarch_x86_64 -maes");
+  CHECK(result->compiler_args.to_string()
+        == "clang -Xarch_arm64 -foo -Xarch_x86_64 -maes -c");
+}
+
 TEST_CASE("Supports -Xarch_device without other -Xarch_*")
 {
   TestContext test_context;
