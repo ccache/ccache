@@ -1955,7 +1955,7 @@ try {
 
   ArgumentProcessingState state;
 
-  std::optional<Statistic> argument_error;
+  auto argument_error = Statistic::none;
   while (true) {
     // args is a copy of the original arguments given to the compiler but where
     // arguments from @file and similar constructs will be expanded. It's only
@@ -1963,7 +1963,7 @@ try {
     util::Args args = ctx.orig_args;
     args_info = {};
     state = {};
-    argument_error = std::nullopt;
+    argument_error = Statistic::none;
 
     state.add_common_arg(args[0]); // Compiler
 
@@ -1974,7 +1974,7 @@ try {
       if (restart) {
         break;
       }
-      if (statistic != Statistic::none && !argument_error) {
+      if (statistic != Statistic::none && argument_error == Statistic::none) {
         argument_error = statistic;
       }
     }
@@ -2154,8 +2154,8 @@ try {
   // On argument processing error, return now since we have determined
   // args_info.output_obj which is needed to determine the log filename in
   // CCACHE_DEBUG mode.
-  if (argument_error) {
-    return tl::unexpected(*argument_error);
+  if (argument_error != Statistic::none) {
+    return tl::unexpected(argument_error);
   }
 
   if (state.found_pch || state.found_fpch_preprocess) {
