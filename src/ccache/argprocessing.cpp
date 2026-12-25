@@ -2411,6 +2411,26 @@ try {
     }
   }
 
+  if (!state.xarch_args.empty() && args_info.arch_args.empty()) {
+    // With no -arch option, the compiler applies an -Xarch_<arch> option when
+    // <arch> is the target, so pass the options on as given (and hash them)
+    // instead of dropping them. -Xarch_host and -Xarch_device are already
+    // common arguments.
+    std::vector<std::string> arches;
+    for (const auto& [arch, _] : state.xarch_args) {
+      if (arch != "host" && arch != "device") {
+        arches.push_back(arch);
+      }
+    }
+    std::sort(arches.begin(), arches.end());
+    for (const auto& arch : arches) {
+      for (const auto& xarch : state.xarch_args.at(arch)) {
+        state.add_common_arg("-Xarch_" + arch);
+        state.add_common_arg(xarch);
+      }
+    }
+  }
+
   if (!state.xarch_args.empty()) {
     for (const auto& arch : args_info.arch_args) {
       auto it = state.xarch_args.find(arch);
