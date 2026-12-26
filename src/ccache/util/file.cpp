@@ -270,7 +270,8 @@ fallocate(int fd, size_t new_size)
   if (posix_fallocate_err == 0) {
     return {};
   }
-  if (posix_fallocate_err != EINVAL) {
+  if (posix_fallocate_err != EINVAL && posix_fallocate_err != EOPNOTSUPP
+      && posix_fallocate_err != ENOTSUP) {
     return tl::unexpected(strerror(posix_fallocate_err));
   }
   // The underlying filesystem does not support the operation so fall back to
