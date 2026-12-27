@@ -50,6 +50,10 @@ jobs:
 
           - os: ubuntu-24.04
             compiler: gcc
+            version: "12"
+
+          - os: ubuntu-24.04
+            compiler: gcc
             version: "13"
 
           - os: ubuntu-24.04
