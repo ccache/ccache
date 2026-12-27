@@ -174,10 +174,10 @@ fi
 
                 mkdir -p "$dir"
                 touch "$dir/test.c"
-                find -name '*.gcno' -delete
+                find . -name '*.gcno' -delete
 
                 $COMPILER $flag -ftest-coverage -c $dir/test.c -o $dir/test.o
-                gcno_name=$(find -name '*.gcno')
+                gcno_name=$(find . -name '*.gcno')
                 rm "$gcno_name"
 
                 $CCACHE_COMPILE $flag -ftest-coverage -c $dir/test.c -o $dir/test.o
