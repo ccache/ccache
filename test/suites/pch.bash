@@ -2,7 +2,7 @@ SUITE_pch_PROBE() {
     touch pch.h empty.c
     mkdir dir
 
-    if ! $COMPILER $SYSROOT -fpch-preprocess pch.h 2>/dev/null \
+    if ! $COMPILER $SYSROOT -fpch-preprocess pch.h -o pch.h.gch 2>/dev/null \
             || [ ! -f pch.h.gch ]; then
         echo "compiler ($($COMPILER --version | head -n 1)) doesn't support precompiled headers"
     fi
@@ -123,7 +123,7 @@ pch_suite_common() {
     # -------------------------------------------------------------------------
     TEST "Use .gch, #include, remove pch.h"
 
-    $COMPILER $SYSROOT -c pch.h
+    $COMPILER $SYSROOT -c pch.h -o pch.h.gch
     backdate pch.h.gch
     rm pch.h
 
@@ -143,7 +143,7 @@ pch_suite_common() {
     for args in "${include_pch_variants[@]}"; do
         TEST "Use .gch, $args, no sloppiness"
 
-        $COMPILER $SYSROOT -c pch.h
+        $COMPILER $SYSROOT -c pch.h -o pch.h.gch
         backdate pch.h.gch
 
         $CCACHE_COMPILE $SYSROOT -c $args pch2.c
@@ -157,7 +157,7 @@ pch_suite_common() {
     # -------------------------------------------------------------------------
     TEST "Use .gch, -include"
 
-    $COMPILER $SYSROOT -c pch.h
+    $COMPILER $SYSROOT -c pch.h -o pch.h.gch
     backdate pch.h.gch
 
     CCACHE_SLOPPINESS="$DEFAULT_SLOPPINESS time_macros" $CCACHE_COMPILE $SYSROOT -c -include pch.h pch2.c
@@ -172,7 +172,7 @@ pch_suite_common() {
 
     echo '#include <string.h> /*change pch*/' >>pch.h
     backdate pch.h
-    $COMPILER $SYSROOT -c pch.h
+    $COMPILER $SYSROOT -c pch.h -o pch.h.gch
     backdate pch.h.gch
 
 if $RUN_WIN_XFAIL; then
@@ -190,7 +190,7 @@ fi
     # -------------------------------------------------------------------------
     TEST "Use .gch, preprocessor mode, -include"
 
-    $COMPILER $SYSROOT -c pch.h
+    $COMPILER $SYSROOT -c pch.h -o pch.h.gch
     backdate pch.h.gch
 
     CCACHE_NODIRECT=1 CCACHE_SLOPPINESS="$DEFAULT_SLOPPINESS time_macros" $CCACHE_COMPILE $SYSROOT -c -include pch.h pch.c
@@ -205,7 +205,7 @@ fi
 
     echo '#include <string.h> /*change pch*/' >>pch.h
     backdate pch.h
-    $COMPILER $SYSROOT -c pch.h
+    $COMPILER $SYSROOT -c pch.h -o pch.h.gch
     backdate pch.h.gch
 
     CCACHE_NODIRECT=1 CCACHE_SLOPPINESS="$DEFAULT_SLOPPINESS time_macros" $CCACHE_COMPILE $SYSROOT -c -include pch.h pch.c
@@ -246,7 +246,7 @@ fi
     # -------------------------------------------------------------------------
     TEST "Use .gch, -include, PCH_EXTSUM=1"
 
-    $COMPILER $SYSROOT -c pch.h
+    $COMPILER $SYSROOT -c pch.h -o pch.h.gch
     backdate pch.h.gch
 
     echo "original checksum" > pch.h.gch.sum
@@ -280,7 +280,7 @@ fi
 
     sleep 1
     touch pch.h
-    $COMPILER $SYSROOT -c pch.h
+    $COMPILER $SYSROOT -c pch.h -o pch.h.gch
     backdate pch.h.gch
 
     CCACHE_PCH_EXTSUM=1 CCACHE_SLOPPINESS="$DEFAULT_SLOPPINESS time_macros" $CCACHE_COMPILE $SYSROOT -c -include pch.h pch2.c
@@ -291,7 +291,7 @@ fi
     # -------------------------------------------------------------------------
     TEST "Use .gch, -include, no PCH_EXTSUM"
 
-    $COMPILER $SYSROOT -c pch.h
+    $COMPILER $SYSROOT -c pch.h -o pch.h.gch
     backdate pch.h.gch
 
     echo "original checksum" > pch.h.gch.sum
@@ -386,7 +386,7 @@ fi
     # -------------------------------------------------------------------------
     TEST "Use .gch, depend mode, -include"
 
-    $COMPILER $SYSROOT -c pch.h
+    $COMPILER $SYSROOT -c pch.h -o pch.h.gch
     backdate pch.h.gch
 
     CCACHE_DEPEND=1 CCACHE_SLOPPINESS="$DEFAULT_SLOPPINESS time_macros" $CCACHE_COMPILE $SYSROOT -c -include pch.h pch2.c -MD -MF pch.d
@@ -401,7 +401,7 @@ fi
 
     echo '#include <string.h> /*change pch*/' >>pch.h
     backdate pch.h
-    $COMPILER $SYSROOT -c pch.h
+    $COMPILER $SYSROOT -c pch.h -o pch.h.gch
     backdate pch.h.gch
 
     CCACHE_DEPEND=1 CCACHE_SLOPPINESS="$DEFAULT_SLOPPINESS time_macros" $CCACHE_COMPILE $SYSROOT -c -include pch.h pch2.c -MD -MF pch.d
