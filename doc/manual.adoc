@@ -1929,7 +1929,8 @@ Required configuration:
    * *Clang only*: Use `-include-pch` with the generated PCH file.
    * *GCC only*: Add `-fpch-preprocess` when compiling.
 
-3. For Clang, add `-fno-pch-timestamp` to disable timestamp checks.
+3. For Clang, add `-Xclang -fno-pch-timestamp` when creating the PCH to disable
+   timestamp checks.
 
 Troubleshooting:
 
