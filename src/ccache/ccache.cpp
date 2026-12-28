@@ -2415,11 +2415,13 @@ hash_argument(const Context& ctx,
     return {};
   }
 
-  if (args[i].starts_with("-fplugin=")) {
-    DirEntry dir_entry(&args[i][9], DirEntry::LogOnError::yes);
+  if (args[i].starts_with("-fplugin=")
+      || args[i].starts_with("-fpass-plugin=")) {
+    auto [_option, path] = util::split_once_into_views(args[i], '=');
+    DirEntry dir_entry(*path, DirEntry::LogOnError::yes);
     if (dir_entry.is_regular_file()) {
       hash.hash_delimiter("plugin");
-      TRY(hash_compiler(ctx, hash, dir_entry, &args[i][9], false));
+      TRY(hash_compiler(ctx, hash, dir_entry, *path, false));
       return {};
     }
   }

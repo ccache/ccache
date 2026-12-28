@@ -1064,6 +1064,40 @@ EOF
 fi
 
     # -------------------------------------------------------------------------
+    for option in -fplugin -fpass-plugin; do
+        TEST "Changed plugin, ${option}"
+
+        # The plugin is a dummy, so don't pass the option on to the compiler.
+        cat >compiler.sh <<EOF
+#!/bin/sh
+for arg do
+    shift
+    case "\$arg" in
+        ${option}=*) ;;
+        *) set -- "\$@" "\$arg" ;;
+    esac
+done
+exec $COMPILER "\$@"
+EOF
+        chmod +x compiler.sh
+        backdate compiler.sh
+        echo 1 >plugin.so
+
+        $CCACHE ./compiler.sh ${option}=plugin.so -c test1.c
+        expect_stat preprocessed_cache_hit 0
+        expect_stat cache_miss 1
+
+        $CCACHE ./compiler.sh ${option}=plugin.so -c test1.c
+        expect_stat preprocessed_cache_hit 1
+        expect_stat cache_miss 1
+
+        echo 22 >plugin.so
+        $CCACHE ./compiler.sh ${option}=plugin.so -c test1.c
+        expect_stat preprocessed_cache_hit 1
+        expect_stat cache_miss 2
+    done
+
+    # -------------------------------------------------------------------------
     TEST "CCACHE_COMPILERCHECK=mtime"
 
     cat >compiler.sh <<EOF
