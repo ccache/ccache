@@ -15,6 +15,7 @@
 #include <vector>
 
 class Context;
+enum class CompilerType;
 
 int execute(Context& ctx,
             const char* const* argv,
@@ -23,6 +24,7 @@ int execute(Context& ctx,
 
 void execute_noreturn(const char* const* argv,
                       const std::filesystem::path& temp_dir,
+                      CompilerType compiler_type,
                       util::Args::ResponseFileFormat response_file_format);
 
 // Find an executable named `name` in `$PATH` that is not a ccache executable.

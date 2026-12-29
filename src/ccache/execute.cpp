@@ -63,6 +63,7 @@ win32execute(const char* const* argv,
              int fd_stdout,
              int fd_stderr,
              const fs::path& temp_dir,
+             CompilerType compiler_type,
              util::Args::ResponseFileFormat response_file_format)
 {
   LOG("Executing {}", util::format_argv_for_logging(argv));
@@ -178,6 +179,13 @@ win32execute(const char* const* argv,
     LOG("Arguments from {}", tmp_file.path);
     commandline =
       util::Args::format_response_file_content(argv + 1, response_file_format);
+    // cl.exe reads BOM-less response files in the system code page. Even with
+    // a UTF-8 process code page, arguments from an input response file may
+    // contain legacy code page bytes.
+    if (compiler_type == CompilerType::msvc && GetACP() == CP_UTF8
+        && util::is_non_ascii_utf8(commandline)) {
+      commandline.insert(0, "\xef\xbb\xbf");
+    }
     if (auto r = util::write_fd(
           *tmp_file.fd, commandline.data(), commandline.length());
         !r) {
@@ -235,9 +243,11 @@ win32execute(const char* const* argv,
 void
 execute_noreturn(const char* const* argv,
                  const fs::path& temp_dir,
+                 CompilerType compiler_type,
                  util::Args::ResponseFileFormat response_file_format)
 {
-  auto exit_code = win32execute(argv, -1, -1, temp_dir, response_file_format);
+  auto exit_code =
+    win32execute(argv, -1, -1, temp_dir, compiler_type, response_file_format);
   if (exit_code) {
     exit(*exit_code);
   }
@@ -253,6 +263,7 @@ execute(Context& ctx,
                       fd_out.release(),
                       fd_err.release(),
                       ctx.config.temporary_dir(),
+                      ctx.config.compiler_type(),
                       ctx.config.response_file_format())
     .value_or(-1);
 }
@@ -349,6 +360,7 @@ execute(Context& ctx,
 void
 execute_noreturn(const char* const* argv,
                  const fs::path& /*temp_dir*/,
+                 CompilerType /*compiler_type*/,
                  util::Args::ResponseFileFormat /*response_file_format*/)
 {
   LOG("Executing {}", util::format_argv_for_logging(argv));

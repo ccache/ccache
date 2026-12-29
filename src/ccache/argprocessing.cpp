@@ -13,6 +13,7 @@
 #include <ccache/util/args.hpp>
 #include <ccache/util/assertions.hpp>
 #include <ccache/util/direntry.hpp>
+#include <ccache/util/file.hpp>
 #include <ccache/util/filesystem.hpp>
 #include <ccache/util/format.hpp>
 #include <ccache/util/logging.hpp>
@@ -29,6 +30,7 @@
 #include <cctype>
 #include <cstdint>
 #include <cstdlib>
+#include <cwctype>
 #include <filesystem>
 #include <iterator>
 #include <optional>
@@ -671,6 +673,45 @@ find_module_files(const fs::path& dir, std::string_view extension)
   return module_files;
 }
 
+#ifdef _WIN32
+bool
+prepare_msvc_response_file(util::TextFile& file)
+{
+  auto& text = file.content;
+  if (file.bom == util::TextFile::Bom::utf8) {
+    text.erase(0, 3); // UTF-16LE conversion already consumed its BOM.
+  }
+  // Unlike our parser, cl.exe can read lines after an embedded NUL.
+  if (text.starts_with("\xef\xbb\xbf")
+      || text.find_first_of(std::string_view("\v\f\0", 3))
+           != std::string::npos) {
+    return false;
+  }
+  if (std::ranges::all_of(text, [](unsigned char c) { return c < 0x80; })) {
+    return true;
+  }
+
+  // cl.exe reads unmarked files in the system code page, which can differ
+  // from ccache's process code page. Only expand matching encodings.
+  const bool marked = file.bom != util::TextFile::Bom::none;
+  if (marked != (GetACP() == CP_UTF8) || !std::in_range<int>(text.size())) {
+    return false;
+  }
+
+  // Validate before removing quotes, which can join malformed byte sequences.
+  // Let cl.exe handle whitespace our byte-oriented parser doesn't recognize,
+  // even inside quotes, so we don't have to parse quoting twice.
+  const auto size = static_cast<int>(text.size());
+  std::wstring wide(size, L'\0');
+  const int length = MultiByteToWideChar(
+    CP_ACP, MB_ERR_INVALID_CHARS, text.data(), size, wide.data(), size);
+  return length > 0
+         && std::none_of(wide.begin(), wide.begin() + length, [](wchar_t c) {
+              return c >= 0x80 && std::iswspace(c);
+            });
+}
+#endif
+
 // Returns std::nullopt if the option wasn't recognized, otherwise the error
 // code (with Statistic::none for "no error").
 std::optional<Statistic>
@@ -742,14 +783,34 @@ process_option_arg(const Context& ctx,
     if (argpath[-1] == '-') {
       ++argpath;
     }
-    auto file_args =
-      util::Args::from_response_file(argpath, config.response_file_format());
-    if (!file_args) {
-      LOG("Couldn't read arg file {}", argpath);
+    auto file = util::read_text_file(argpath);
+    if (!file) {
+      LOG("Failed to read response file {}: {}", argpath, file.error().message);
       return Statistic::bad_compiler_arguments;
     }
 
-    args.replace(i, *file_args);
+#ifdef _WIN32
+    if (config.compiler_type() == CompilerType::msvc
+        && !prepare_msvc_response_file(*file)) {
+      LOG("Unsupported encoding or whitespace in MSVC response file {}",
+          argpath);
+      return Statistic::unsupported_compiler_option;
+    }
+#endif
+
+    const auto file_args = util::Args::parse_response_file_content(
+      file->content, config.response_file_format());
+    // cl.exe ends even a quoted argument at LF. Expanding it here could
+    // swallow options on the next line.
+    if (config.compiler_type() == CompilerType::msvc
+        && std::ranges::any_of(file_args, [](const auto& a) {
+             return a.find('\n') != std::string::npos;
+           })) {
+      LOG("Quoted newline in MSVC response file {}", argpath);
+      return Statistic::unsupported_compiler_option;
+    }
+
+    args.replace(i, file_args);
     i--;
     return Statistic::none;
   }

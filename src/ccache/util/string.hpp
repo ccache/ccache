@@ -76,6 +76,11 @@ bool is_digit(char ch);
 // Check if `ch` is a lowercase.
 bool is_lower(char ch);
 
+#ifdef _WIN32
+// Check for well-formed UTF-8 containing at least one non-ASCII character.
+bool is_non_ascii_utf8(std::string_view text);
+#endif
+
 // Check if `ch` is a whitespace character.
 bool is_space(char ch);
 

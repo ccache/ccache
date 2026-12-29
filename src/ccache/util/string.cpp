@@ -10,9 +10,11 @@
 #include <ccache/util/filesystem.hpp>
 #include <ccache/util/format.hpp>
 #include <ccache/util/time.hpp>
+#include <ccache/util/wincompat.hpp>
 
 #include <algorithm>
 #include <cctype>
+#include <utility>
 
 namespace fs = util::filesystem;
 
@@ -43,6 +45,22 @@ split_into(std::string_view string,
 } // namespace
 
 namespace util {
+
+#ifdef _WIN32
+bool
+is_non_ascii_utf8(std::string_view text)
+{
+  return std::in_range<int>(text.size())
+         && std::ranges::any_of(text, [](unsigned char c) { return c >= 0x80; })
+         && MultiByteToWideChar(CP_UTF8,
+                                MB_ERR_INVALID_CHARS,
+                                text.data(),
+                                static_cast<int>(text.size()),
+                                nullptr,
+                                0)
+              > 0;
+}
+#endif
 
 std::string
 format_argv_as_win32_command_string(const char* const* argv,
