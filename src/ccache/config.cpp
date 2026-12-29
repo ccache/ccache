@@ -104,6 +104,7 @@ enum class ConfigItem : uint8_t {
   debug,
   debug_dir,
   debug_level,
+  debug_timestamps,
   depend_mode,
   direct_mode,
   disable,
@@ -173,6 +174,7 @@ const std::unordered_map<std::string_view, ConfigKeyTableEntry>
     {"debug",                      {C::debug,                      DCP::allow}},
     {"debug_dir",                  {C::debug_dir,                  DCP::unsafe}},
     {"debug_level",                {C::debug_level,                DCP::allow}},
+    {"debug_timestamps",           {C::debug_timestamps,           DCP::allow}},
     {"depend_mode",                {C::depend_mode,                DCP::allow}},
     {"direct_mode",                {C::direct_mode,                DCP::allow}},
     {"disable",                    {C::disable,                    DCP::allow}},
@@ -228,6 +230,7 @@ const std::unordered_map<std::string_view, std::string_view>
     {"DEBUG",                "debug"                     },
     {"DEBUGDIR",             "debug_dir"                 },
     {"DEBUGLEVEL",           "debug_level"               },
+    {"DEBUGTIMESTAMPS",      "debug_timestamps"          },
     {"DEPEND",               "depend_mode"               },
     {"DIR",                  "cache_dir"                 },
     {"DIRECT",               "direct_mode"               },
@@ -1035,6 +1038,9 @@ Config::get_string_value(const std::string& key) const
   case ConfigItem::debug_level:
     return FMT("{}", m_debug_level);
 
+  case ConfigItem::debug_timestamps:
+    return format_bool(m_debug_timestamps);
+
   case ConfigItem::depend_mode:
     return format_bool(m_depend_mode);
 
@@ -1311,6 +1317,10 @@ Config::set_item(const std::string_view& key,
   case ConfigItem::debug_level:
     m_debug_level = static_cast<uint8_t>(util::value_or_throw<core::Error>(
       util::parse_unsigned(value, 0, UINT8_MAX, "debug level")));
+    break;
+
+  case ConfigItem::debug_timestamps:
+    m_debug_timestamps = parse_bool(value, env_var_key, negate);
     break;
 
   case ConfigItem::depend_mode:

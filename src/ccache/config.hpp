@@ -60,6 +60,7 @@ public:
   bool debug() const;
   const std::filesystem::path& debug_dir() const;
   uint8_t debug_level() const;
+  bool debug_timestamps() const;
   bool depend_mode() const;
   bool direct_mode() const;
   bool disable() const;
@@ -189,6 +190,7 @@ private:
   bool m_debug = false;
   std::filesystem::path m_debug_dir;
   uint8_t m_debug_level = 2;
+  bool m_debug_timestamps = true;
   bool m_depend_mode = false;
   bool m_direct_mode = true;
   bool m_disable = false;
@@ -352,6 +354,12 @@ inline uint8_t
 Config::debug_level() const
 {
   return m_debug_level;
+}
+
+inline bool
+Config::debug_timestamps() const
+{
+  return m_debug_timestamps;
 }
 
 inline bool
