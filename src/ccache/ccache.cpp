@@ -1817,6 +1817,13 @@ hash_common_info(const Context& ctx, const util::Args& args, Hash& hash)
   }
 
 #ifdef _WIN32
+  // The process code page determines how we pass arguments to cl.exe. This
+  // also excludes older entries written with incorrectly encoded arguments.
+  if (ctx.config.compiler_type() == CompilerType::msvc) {
+    hash.hash_delimiter("msvc process code page");
+    hash.hash(GetACP());
+  }
+
   // On Windows an update that bumps VCToolsVersion changes the triple that gets
   // embedded in precompiled headers. MSVC and clang-cl derive the target triple
   // from the MSVC toolset version, so the cache must be invalidated if it
@@ -3037,6 +3044,7 @@ cache_compilation(int argc, const char* const* argv)
   util::Args saved_orig_args;
   std::optional<uint32_t> original_umask;
   fs::path saved_temp_dir;
+  auto saved_compiler_type = CompilerType::auto_guess;
   auto saved_response_file_format = util::Args::ResponseFileFormat::auto_guess;
 
   auto argv_parts = split_argv(argc, argv);
@@ -3108,6 +3116,7 @@ cache_compilation(int argc, const char* const* argv)
       LOG("Failed; falling back to running the real compiler");
 
       saved_temp_dir = ctx.config.temporary_dir();
+      saved_compiler_type = ctx.config.compiler_type();
       saved_response_file_format = ctx.config.response_file_format();
       saved_orig_args = std::move(ctx.orig_args);
       auto execv_argv = saved_orig_args.to_argv();
@@ -3122,8 +3131,10 @@ cache_compilation(int argc, const char* const* argv)
       util::set_umask(*original_umask);
     }
     auto execv_argv = saved_orig_args.to_argv();
-    execute_noreturn(
-      execv_argv.data(), saved_temp_dir, saved_response_file_format);
+    execute_noreturn(execv_argv.data(),
+                     saved_temp_dir,
+                     saved_compiler_type,
+                     saved_response_file_format);
     throw core::Fatal(
       FMT("execute_noreturn of {} failed: {}", execv_argv[0], strerror(errno)));
   }

@@ -16,6 +16,7 @@
 #include <ccache/util/logging.hpp>
 #include <ccache/util/path.hpp>
 #include <ccache/util/pathstring.hpp>
+#include <ccache/util/string.hpp>
 #include <ccache/util/temporaryfile.hpp>
 
 #ifdef __APPLE__
@@ -340,17 +341,11 @@ has_utf16_le_bom(std::string_view text)
 #endif
 
 template<typename T>
-tl::expected<T, IoError>
-read_file(const fs::path& path, size_t size_hint)
+static tl::expected<T, IoError>
+read_file_data(const fs::path& path, size_t size_hint)
 {
-  const int open_flags = [] {
-    if constexpr (std::is_same_v<T, std::string>) {
-      return O_RDONLY | O_TEXT;
-    } else {
-      return O_RDONLY | O_BINARY;
-    }
-  }();
-  Fd fd(open(util::pstr(path).c_str(), open_flags));
+  // Text mode would interpret 0x1a and CRLF inside UTF-16 code units.
+  Fd fd(open(util::pstr(path).c_str(), O_RDONLY | O_BINARY));
   if (!fd) {
     const std::error_code error(errno, std::generic_category());
     return tl::unexpected(IoError{error, error.message()});
@@ -409,48 +404,67 @@ read_file(const fs::path& path, size_t size_hint)
   }
 
   result.resize(pos);
+  return result;
+}
 
+tl::expected<TextFile, IoError>
+read_text_file(const fs::path& path, size_t size_hint)
+{
+  TRY_ASSIGN(auto result, read_file_data<std::string>(path, size_hint));
+  auto bom = result.starts_with("\xef\xbb\xbf") ? TextFile::Bom::utf8
+                                                : TextFile::Bom::none;
 #ifdef _WIN32
-  if constexpr (std::is_same_v<T, std::string>) {
-    // Convert to UTF-8 if the content starts with a UTF-16 little-endian BOM.
-    if (has_utf16_le_bom(result)) {
-      DEBUG_ASSERT(result.size() >= 2);
-      const wchar_t* utf16 =
-        reinterpret_cast<const wchar_t*>(result.data() + 2);
-      const int utf16_size = static_cast<int>((result.size() - 2) / 2);
-      const int utf8_size = WideCharToMultiByte(CP_UTF8,
-                                                WC_ERR_INVALID_CHARS,
-                                                utf16,
-                                                utf16_size,
-                                                nullptr,
-                                                0,
-                                                nullptr,
-                                                nullptr);
-      if (utf8_size <= 0) {
-        const auto error = GetLastError();
-        return tl::unexpected(
-          IoError{std::error_code(error, std::system_category()),
-                  FMT("Failed to convert {} from UTF-16LE to UTF-8: {}",
-                      path,
-                      util::win32_error_message(error))});
-      }
-
-      std::string utf8(utf8_size, '\0');
-      WideCharToMultiByte(CP_UTF8,
-                          0,
-                          utf16,
-                          utf16_size,
-                          utf8.data(),
-                          utf8_size,
-                          nullptr,
-                          nullptr);
-
-      result.swap(utf8);
+  // Convert to UTF-8 if the content starts with a UTF-16 little-endian BOM.
+  if (has_utf16_le_bom(result)) {
+    bom = TextFile::Bom::utf16_le;
+    const wchar_t* utf16 = reinterpret_cast<const wchar_t*>(result.data() + 2);
+    const int utf16_size = static_cast<int>((result.size() - 2) / 2);
+    const int utf8_size = WideCharToMultiByte(CP_UTF8,
+                                              WC_ERR_INVALID_CHARS,
+                                              utf16,
+                                              utf16_size,
+                                              nullptr,
+                                              0,
+                                              nullptr,
+                                              nullptr);
+    if (utf8_size <= 0) {
+      const auto error = GetLastError();
+      return tl::unexpected(
+        IoError{std::error_code(error, std::system_category()),
+                FMT("Failed to convert {} from UTF-16LE to UTF-8: {}",
+                    path,
+                    util::win32_error_message(error))});
     }
+
+    std::string utf8(utf8_size, '\0');
+    WideCharToMultiByte(
+      CP_UTF8, 0, utf16, utf16_size, utf8.data(), utf8_size, nullptr, nullptr);
+
+    result.swap(utf8);
+  }
+  // Only a decoded Ctrl-Z is EOF. A byte with value 0x1a may be part of
+  // another UTF-16 code unit, e.g. U+041A.
+  if (auto eof = result.find('\x1a'); eof != std::string::npos) {
+    result.resize(eof);
+  }
+  if (bom != TextFile::Bom::utf16_le
+      && result.find('\r') != std::string::npos) {
+    result = replace_all(result, "\r\n", "\n");
   }
 #endif
+  return TextFile{std::move(result), bom};
+}
 
-  return result;
+template<typename T>
+tl::expected<T, IoError>
+read_file(const fs::path& path, size_t size_hint)
+{
+  if constexpr (std::is_same_v<T, std::string>) {
+    TRY_ASSIGN(auto file, read_text_file(path, size_hint));
+    return std::move(file.content);
+  } else {
+    return read_file_data<T>(path, size_hint);
+  }
 }
 
 template tl::expected<Bytes, IoError> read_file(const fs::path& path,

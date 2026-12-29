@@ -96,6 +96,11 @@ TEST_CASE("util::read_file, util::write_file and util::copy_file, text data")
         == std::vector<uint8_t>(expected_bin_data.begin(),
                                 expected_bin_data.end()));
 
+#ifdef _WIN32
+  REQUIRE(util::write_file("test", util::to_span("foo\r\nbar\x1aignored")));
+  CHECK(util::read_file<std::string>("test") == "foo\nbar");
+#endif
+
   REQUIRE(util::write_file("size_hint_test", std::string(8192, '\0')));
   data = util::read_file<std::string>("size_hint_test", 8191 /*size_hint*/);
   REQUIRE(data);
@@ -152,7 +157,57 @@ TEST_CASE("util::read_file, util::write_file and util::copy_file, binary data")
   CHECK(data->size() == 8192);
 }
 
+TEST_CASE("util::read_text_file reports the original BOM")
+{
+  TestContext test_context;
+
+  REQUIRE(util::write_file("test", util::to_span("\xc3\xbc")));
+  auto file = util::read_text_file("test");
+  REQUIRE(file);
+  CHECK(file->bom == util::TextFile::Bom::none);
+  CHECK(file->content == "\xc3\xbc");
+
+  REQUIRE(util::write_file("test", util::to_span("\xef\xbb\xbf\xc3\xbc")));
+  file = util::read_text_file("test");
+  REQUIRE(file);
+  CHECK(file->bom == util::TextFile::Bom::utf8);
+  CHECK(file->content == "\xef\xbb\xbf\xc3\xbc");
+
 #ifdef _WIN32
+  REQUIRE(util::write_file(
+    "test", util::to_span(std::string_view("\xff\xfe\xfc\0", 4))));
+  file = util::read_text_file("test");
+  REQUIRE(file);
+  CHECK(file->bom == util::TextFile::Bom::utf16_le);
+  CHECK(file->content == "\xc3\xbc");
+
+  REQUIRE(util::write_file(
+    "test", util::to_span(std::string_view("\xff\xfe\xff\xfe\xfc\0", 6))));
+  file = util::read_text_file("test");
+  REQUIRE(file);
+  CHECK(file->bom == util::TextFile::Bom::utf16_le);
+  CHECK(file->content == "\xef\xbb\xbf\xc3\xbc");
+#endif
+}
+
+#ifdef _WIN32
+TEST_CASE("util::read_file preserves UTF-16LE code units in text mode")
+{
+  TestContext test_context;
+
+  // U+041A contains 0x1a (Ctrl-Z), and adjacent U+0D0A form a CRLF byte pair.
+  REQUIRE(util::write_file("test", util::to_span("\xff\xfe\x1a\x04")));
+  CHECK(util::read_file<std::string>("test") == "\xd0\x9a");
+
+  REQUIRE(util::write_file(
+    "test",
+    util::to_span(std::string_view("\xff\xfe\x1a\x04\x1a\0\x1a\x04", 8))));
+  CHECK(util::read_file<std::string>("test") == "\xd0\x9a");
+
+  REQUIRE(util::write_file("test", util::to_span("\xff\xfe\x0a\x0d\x0a\x0d")));
+  CHECK(util::read_file<std::string>("test") == "\xe0\xb4\x8a\xe0\xb4\x8a");
+}
+
 TEST_CASE("util::read_file<std::string> with UTF-16 little endian encoding")
 {
   TestContext test_context;

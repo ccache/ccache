@@ -41,6 +41,14 @@ struct IoError
   std::string message;
 };
 
+struct TextFile
+{
+  enum class Bom { none, utf8, utf16_le };
+
+  std::string content;
+  Bom bom;
+};
+
 // Copy a file from `src` to `dest`. If `via_tmp_file` is yes, `src` is copied
 // to a temporary file and then renamed to dest.
 tl::expected<void, std::string>
@@ -81,6 +89,11 @@ tl::expected<util::Bytes, std::string> read_fd(int fd);
 template<typename T>
 tl::expected<T, IoError> read_file(const std::filesystem::path& path,
                                    size_t size_hint = 0);
+
+// Like read_file<std::string>, but also report the original BOM. Conversion
+// from UTF-16LE consumes its BOM, while a UTF-8 BOM remains in the content.
+tl::expected<TextFile, IoError>
+read_text_file(const std::filesystem::path& path, size_t size_hint = 0);
 
 // Return (at most) `count` bytes from `path` starting at position `pos`.
 //
