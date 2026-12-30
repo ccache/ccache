@@ -1,20 +1,6 @@
-// Copyright (C) 2020-2026 Joel Rosdahl and other contributors
+// Copyright (C) 2020-2026 Ccache contributors
 //
-// See doc/authors.adoc for a complete list of contributors.
-//
-// This program is free software; you can redistribute it and/or modify it
-// under the terms of the GNU General Public License as published by the Free
-// Software Foundation; either version 3 of the License, or (at your option)
-// any later version.
-//
-// This program is distributed in the hope that it will be useful, but WITHOUT
-// ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
-// FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
-// more details.
-//
-// You should have received a copy of the GNU General Public License along with
-// this program; if not, write to the Free Software Foundation, Inc., 51
-// Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "argprocessing.hpp"
 
@@ -1955,7 +1941,7 @@ try {
 
   ArgumentProcessingState state;
 
-  std::optional<Statistic> argument_error;
+  auto argument_error = Statistic::none;
   while (true) {
     // args is a copy of the original arguments given to the compiler but where
     // arguments from @file and similar constructs will be expanded. It's only
@@ -1963,7 +1949,7 @@ try {
     util::Args args = ctx.orig_args;
     args_info = {};
     state = {};
-    argument_error = std::nullopt;
+    argument_error = Statistic::none;
 
     state.add_common_arg(args[0]); // Compiler
 
@@ -1974,7 +1960,7 @@ try {
       if (restart) {
         break;
       }
-      if (statistic != Statistic::none && !argument_error) {
+      if (statistic != Statistic::none && argument_error == Statistic::none) {
         argument_error = statistic;
       }
     }
@@ -2154,8 +2140,8 @@ try {
   // On argument processing error, return now since we have determined
   // args_info.output_obj which is needed to determine the log filename in
   // CCACHE_DEBUG mode.
-  if (argument_error) {
-    return tl::unexpected(*argument_error);
+  if (argument_error != Statistic::none) {
+    return tl::unexpected(argument_error);
   }
 
   if (state.found_pch || state.found_fpch_preprocess) {

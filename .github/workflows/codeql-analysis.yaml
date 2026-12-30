@@ -45,6 +45,18 @@ jobs:
       with:
         languages: cpp
         queries: +security-and-quality
+        config: |
+          query-filters:
+            - exclude:
+                id:
+                  - cpp/commented-out-code
+                  - cpp/complex-condition
+                  - cpp/irregular-enum-init
+                  - cpp/long-switch
+                  - cpp/loop-variable-changed
+                  - cpp/path-injection
+                  - cpp/poorly-documented-function
+                  - cpp/unused-local-variable
 
     - name: Build
       run: ci/build

@@ -50,6 +50,10 @@ jobs:
 
           - os: ubuntu-24.04
             compiler: gcc
+            version: "12"
+
+          - os: ubuntu-24.04
+            compiler: gcc
             version: "13"
 
           - os: ubuntu-24.04
@@ -72,13 +76,15 @@ jobs:
             compiler: gcc
             version: "13"
 
-          - os: macos-15
-            compiler: xcode
-            version: "16.4"
+          # macos builds disabled for now: https://github.com/orgs/community/discussions/211885
 
-          - os: macos-26
-            compiler: xcode
-            version: "26.2"
+          # - os: macos-15
+          #   compiler: xcode
+          #   version: "16.4"
+
+          # - os: macos-26
+          #   compiler: xcode
+          #   version: "26.2"
 
     steps:
       - name: Install dependencies on Linux
